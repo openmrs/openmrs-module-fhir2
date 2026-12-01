@@ -511,6 +511,49 @@ public class PatientSearchQueryTest extends BaseFhirContextSensitiveTest {
 	}
 	
 	@Test
+	public void searchForPatients_shouldNotMatchTheSearchedDayForLessThanBirthDate() {
+		List<Patient> resultList = searchByBirthDate("lt" + PATIENT_BIRTHDATE);
+		
+		assertThat(resultList, not(empty()));
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldNotMatchTheNextDayForLessThanOrEqualBirthDate() {
+		List<Patient> resultList = searchByBirthDate("le1976-08-24");
+		
+		assertThat(resultList, not(empty()));
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldNotMatchTheSearchedDayForGreaterThanBirthDate() {
+		List<Patient> resultList = searchByBirthDate("gt" + PATIENT_BIRTHDATE);
+		
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldMatchTheNextDayForStartsAfterBirthDate() {
+		List<Patient> resultList = searchByBirthDate("sa1976-08-24");
+		
+		assertThat(resultList, hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldNotMatchTheSearchedDayForEndsBeforeBirthDate() {
+		List<Patient> resultList = searchByBirthDate("eb" + PATIENT_BIRTHDATE);
+		
+		assertThat(resultList, not(empty()));
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	private List<Patient> searchByBirthDate(String birthDate) {
+		return get(search(new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER, "birthdate",
+		    new DateRangeParam(new DateParam(birthDate)))));
+	}
+	
+	@Test
 	public void searchForPatients_shouldSearchForPatientsByCity() {
 		SearchParameterMap theParams = new SearchParameterMap().addParameter(FhirConstants.ADDRESS_SEARCH_HANDLER,
 		    FhirConstants.CITY_PROPERTY, new StringAndListParam().addAnd(new StringParam(PATIENT_ADDRESS_CITY)));

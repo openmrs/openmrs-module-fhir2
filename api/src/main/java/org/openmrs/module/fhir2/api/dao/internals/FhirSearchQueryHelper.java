@@ -375,19 +375,19 @@ public class FhirSearchQueryHelper extends BaseDao {
 				        dateStart),
 				    criteriaContext.getCriteriaBuilder().lessThan(criteriaContext.getRoot().get(propertyName), dateEnd))));
 			case LESSTHAN_OR_EQUALS:
-			case LESSTHAN:
-				return Optional.of(criteriaContext.getCriteriaBuilder()
-				        .lessThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateEnd));
-			case GREATERTHAN_OR_EQUALS:
-			case GREATERTHAN:
-				return Optional.of(criteriaContext.getCriteriaBuilder()
-				        .greaterThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateStart));
-			case STARTS_AFTER:
-				return Optional.of(
-				    criteriaContext.getCriteriaBuilder().greaterThan(criteriaContext.getRoot().get(propertyName), dateEnd));
-			case ENDS_BEFORE:
 				return Optional.of(
 				    criteriaContext.getCriteriaBuilder().lessThan(criteriaContext.getRoot().get(propertyName), dateEnd));
+			case LESSTHAN:
+			case ENDS_BEFORE:
+				return Optional.of(
+				    criteriaContext.getCriteriaBuilder().lessThan(criteriaContext.getRoot().get(propertyName), dateStart));
+			case GREATERTHAN_OR_EQUALS:
+				return Optional.of(criteriaContext.getCriteriaBuilder()
+				        .greaterThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateStart));
+			case GREATERTHAN:
+			case STARTS_AFTER:
+				return Optional.of(criteriaContext.getCriteriaBuilder()
+				        .greaterThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateEnd));
 		}
 		
 		return Optional.empty();
