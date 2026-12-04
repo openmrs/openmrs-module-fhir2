@@ -15,6 +15,10 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.sameInstance;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Collections;
@@ -400,6 +404,19 @@ public class ConditionTranslatorImplTest {
 		assertThat(condition, notNullValue());
 		assertThat(condition.getCreator(), notNullValue());
 		assertThat(condition.getCreator().getUuid(), equalTo(PRACTITIONER_UUID));
+	}
+	
+	@Test
+	public void shouldKeepTheCreatorOfAnExistingCondition() {
+		User creator = new User();
+		creator.setUuid(PRACTITIONER_UUID);
+		openmrsCondition.setConditionId(1);
+		openmrsCondition.setCreator(creator);
+		
+		org.openmrs.Condition condition = conditionTranslator.toOpenmrsType(openmrsCondition, fhirCondition);
+		
+		assertThat(condition.getCreator(), sameInstance(creator));
+		verify(creatorReferenceTranslator, never()).toOpenmrsType(any());
 	}
 	
 	@Test

@@ -150,7 +150,16 @@ public class ConditionTranslatorImpl implements ConditionTranslator<Condition> {
 			existingCondition.setEndDate(condition.getAbatementPeriod().getEnd());
 		}
 		
-		existingCondition.setCreator(practitionerReferenceTranslator.toOpenmrsType(condition.getRecorder()));
+		// Only a new condition takes its creator from the recorder. An existing condition's creator is never
+		// written (core maps it updatable = false), and setting it here, to null when the request has no
+		// recorder, made a PUT that changed nothing raise Condition.version in memory without writing the
+		// row: core's AuditableInterceptor puts the user back and reports a change, and Hibernate then
+		// increments the version for an update with no dirty properties. The response then carried an ETag
+		// for a version the database never had. The general fix belongs in core: see the commented-out
+		// differsFromLoadedState check in ChainingInterceptor.onFlushDirty.
+		if (existingCondition.getId() == null) {
+			existingCondition.setCreator(practitionerReferenceTranslator.toOpenmrsType(condition.getRecorder()));
+		}
 		
 		return existingCondition;
 	}

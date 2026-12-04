@@ -39,6 +39,7 @@ import ca.uhn.fhir.rest.param.ReferenceAndListParam;
 import ca.uhn.fhir.rest.param.TokenAndListParam;
 import ca.uhn.fhir.rest.server.IResourceProvider;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import lombok.Getter;
 import lombok.Setter;
@@ -53,6 +54,7 @@ import org.openmrs.module.fhir2.api.annotations.R4Provider;
 import org.openmrs.module.fhir2.api.search.param.ConditionSearchParams;
 import org.openmrs.module.fhir2.providers.util.FhirProviderUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 @Component("conditionFhirR4ResourceProvider")
@@ -90,7 +92,13 @@ public class ConditionFhirResourceProvider implements IResourceProvider {
 		
 		updatedCondition.setId(id);
 		
-		return FhirProviderUtils.buildUpdate(conditionService.update(id.getIdPart(), updatedCondition));
+		try {
+			return FhirProviderUtils.buildUpdate(conditionService.update(id.getIdPart(), updatedCondition));
+		}
+		catch (OptimisticLockingFailureException e) {
+			// another request updated the row between this request's read and its write
+			throw new PreconditionFailedException("Condition " + id.getIdPart() + " was changed by another request");
+		}
 	}
 	
 	@Patch
