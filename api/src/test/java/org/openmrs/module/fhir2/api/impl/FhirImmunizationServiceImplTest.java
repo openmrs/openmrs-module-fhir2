@@ -75,7 +75,7 @@ public class FhirImmunizationServiceImplTest extends BaseFhirContextSensitiveTes
 	private static final String IMMUNIZATIONS_INITIAL_DATA_XML = "org/openmrs/module/fhir2/api/services/impl/FhirImmunizationService_initial_data.xml";
 	
 	private static final String PRACTITIONER_INITIAL_DATA_XML = "org/openmrs/module/fhir2/api/dao/impl/FhirPractitionerDaoImplTest_initial_data.xml";
-
+	
 	private static final String IMMUNIZATION_NEXT_DOSE_DATE = "/org/openmrs/module/fhir2/providers/immunization-next-dose-date.json";
 	
 	@Autowired
@@ -209,10 +209,11 @@ public class FhirImmunizationServiceImplTest extends BaseFhirContextSensitiveTes
 	public void saveImmunization_shouldSaveImmunizationWithNextDoseDateExtension() throws Exception {
 		FhirContext ctx = FhirContext.forR4();
 		IParser parser = ctx.newJsonParser();
-		String json = IOUtils.toString(Objects.requireNonNull(getClass().getResourceAsStream(IMMUNIZATION_NEXT_DOSE_DATE)), StandardCharsets.UTF_8);
+		String json = IOUtils.toString(Objects.requireNonNull(getClass().getResourceAsStream(IMMUNIZATION_NEXT_DOSE_DATE)),
+		    StandardCharsets.UTF_8);
 		Immunization newImmunization = parser.parseResource(Immunization.class, json);
 		Immunization savedImmunization = service.create(newImmunization);
-
+		
 		Obs obs = obsService.getObsByUuid(savedImmunization.getId());
 		Map<String, Obs> members = helper.getObsMembersMap(obs);
 		
@@ -244,10 +245,11 @@ public class FhirImmunizationServiceImplTest extends BaseFhirContextSensitiveTes
 		
 		FhirContext ctx = FhirContext.forR4();
 		IParser parser = ctx.newJsonParser();
-		String json = IOUtils.toString(Objects.requireNonNull(getClass().getResourceAsStream(IMMUNIZATION_NEXT_DOSE_DATE)), StandardCharsets.UTF_8);
+		String json = IOUtils.toString(Objects.requireNonNull(getClass().getResourceAsStream(IMMUNIZATION_NEXT_DOSE_DATE)),
+		    StandardCharsets.UTF_8);
 		Immunization newImmunization = parser.parseResource(Immunization.class, json);
 		Immunization savedImmunization = service.create(newImmunization);
-
+		
 		Obs obs = obsService.getObsByUuid(savedImmunization.getId());
 		Map<String, Obs> members = helper.getObsMembersMap(obs);
 		
@@ -341,7 +343,8 @@ public class FhirImmunizationServiceImplTest extends BaseFhirContextSensitiveTes
 	public void updateImmunization_shouldUpdateNextDoseDateExtensionWhenConceptIsAvailable() throws Exception {
 		FhirContext ctx = FhirContext.forR4();
 		IParser parser = ctx.newJsonParser();
-		String json = IOUtils.toString(Objects.requireNonNull(getClass().getResourceAsStream(IMMUNIZATION_NEXT_DOSE_DATE)), StandardCharsets.UTF_8);
+		String json = IOUtils.toString(Objects.requireNonNull(getClass().getResourceAsStream(IMMUNIZATION_NEXT_DOSE_DATE)),
+		    StandardCharsets.UTF_8);
 		Immunization created = service.create(parser.parseResource(Immunization.class, json));
 		assertThat(created.hasExtension(), is(true));
 		assertThat(created.getExtension().size(), is(1));
