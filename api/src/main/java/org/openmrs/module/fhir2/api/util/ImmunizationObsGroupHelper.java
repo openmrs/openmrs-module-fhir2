@@ -103,10 +103,10 @@ public class ImmunizationObsGroupHelper {
 		if (directRefTerms.contains(refTerm)) {
 			return conceptOrNull(refTerm);
 		}
-
+		
 		return getConceptFromMapping(refTerm).orElseThrow(
-				() -> createImmunizationRequestSetupError("The Immunization resource requires a concept mapped to '" + refTerm
-						+ "', however either multiple concepts are mapped to that term or not concepts are mapped to that term."));
+		    () -> createImmunizationRequestSetupError("The Immunization resource requires a concept mapped to '" + refTerm
+		            + "', however either multiple concepts are mapped to that term or not concepts are mapped to that term."));
 	}
 	
 	public Obs newImmunizationObsGroup() {
