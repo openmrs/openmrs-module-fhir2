@@ -15,9 +15,13 @@ import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.not;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Collections;
@@ -28,8 +32,10 @@ import ca.uhn.fhir.rest.param.ReferenceAndListParam;
 import ca.uhn.fhir.rest.param.ReferenceOrListParam;
 import ca.uhn.fhir.rest.param.ReferenceParam;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.Condition;
+import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Patient;
 import org.junit.Before;
 import org.junit.Test;
@@ -195,5 +201,52 @@ public class FhirOpenmrsConditionServiceImplTest {
 		
 		assertThat(results, notNullValue());
 		assertThat(resultList, empty());
+	}
+	
+	@Test
+	public void update_shouldRefuseAnUpdateWhoseVersionIsStale() {
+		fhirCondition.setId(new IdType("Condition", CONDITION_UUID, "2"));
+		Condition current = new Condition();
+		current.getMeta().setVersionId("3");
+		when(dao.get(CONDITION_UUID)).thenReturn(openmrsCondition);
+		when(translator.toFhirResource(openmrsCondition)).thenReturn(current);
+		
+		PreconditionFailedException e = assertThrows(PreconditionFailedException.class,
+		    () -> service.update(CONDITION_UUID, fhirCondition));
+		
+		assertThat(e.getMessage(),
+		    equalTo("Condition " + CONDITION_UUID + " has been changed since version 2; current version is 3"));
+		verify(dao, never()).createOrUpdate(any());
+	}
+	
+	@Test
+	public void update_shouldUpdateWhenTheVersionIsCurrent() {
+		fhirCondition.setId(new IdType("Condition", CONDITION_UUID, "3"));
+		Condition current = new Condition();
+		current.setId(CONDITION_UUID);
+		current.getMeta().setVersionId("3");
+		when(dao.get(CONDITION_UUID)).thenReturn(openmrsCondition);
+		when(translator.toFhirResource(openmrsCondition)).thenReturn(current);
+		when(translator.toOpenmrsType(openmrsCondition, fhirCondition)).thenReturn(openmrsCondition);
+		when(dao.createOrUpdate(openmrsCondition)).thenReturn(openmrsCondition);
+		
+		Condition result = service.update(CONDITION_UUID, fhirCondition);
+		
+		assertThat(result, notNullValue());
+		verify(dao).createOrUpdate(openmrsCondition);
+	}
+	
+	@Test
+	public void update_shouldNotCheckTheVersionWhenTheRequestCarriesNone() {
+		when(dao.get(CONDITION_UUID)).thenReturn(openmrsCondition);
+		when(translator.toOpenmrsType(openmrsCondition, fhirCondition)).thenReturn(openmrsCondition);
+		when(dao.createOrUpdate(openmrsCondition)).thenReturn(openmrsCondition);
+		when(translator.toFhirResource(openmrsCondition)).thenReturn(fhirCondition);
+		
+		service.update(CONDITION_UUID, fhirCondition);
+		
+		// once, for the response; not a second time for a version check
+		verify(translator, times(1)).toFhirResource(openmrsCondition);
+		verify(dao).createOrUpdate(openmrsCondition);
 	}
 }

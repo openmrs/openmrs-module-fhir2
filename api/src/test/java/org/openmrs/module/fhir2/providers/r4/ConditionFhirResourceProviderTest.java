@@ -36,6 +36,7 @@ import ca.uhn.fhir.rest.param.ReferenceParam;
 import ca.uhn.fhir.rest.param.TokenAndListParam;
 import ca.uhn.fhir.rest.param.TokenOrListParam;
 import ca.uhn.fhir.rest.param.TokenParam;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import org.hamcrest.Matchers;
 import org.hl7.fhir.instance.model.api.IBaseResource;
@@ -52,6 +53,7 @@ import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirConditionService;
 import org.openmrs.module.fhir2.api.search.param.ConditionSearchParams;
 import org.openmrs.module.fhir2.providers.BaseFhirProvenanceResourceTest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 @RunWith(MockitoJUnitRunner.class)
 public class ConditionFhirResourceProviderTest extends BaseFhirProvenanceResourceTest<Condition> {
@@ -181,7 +183,7 @@ public class ConditionFhirResourceProviderTest extends BaseFhirProvenanceResourc
 		
 		when(conditionService.searchConditions(new ConditionSearchParams(patientReference, codeList, clinicalList, onsetDate,
 		        onsetAge, recordDate, category, uuid, lastUpdated, sort, null)))
-		                .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
+		        .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
 		
 		IBundleProvider result = resourceProvider.searchConditions(patientReference, subjectReference, codeList,
 		    clinicalList, onsetDate, onsetAge, recordDate, category, uuid, lastUpdated, sort, includes);
@@ -224,7 +226,7 @@ public class ConditionFhirResourceProviderTest extends BaseFhirProvenanceResourc
 		
 		when(conditionService.searchConditions(new ConditionSearchParams(subjectReference, codeList, clinicalList, onsetDate,
 		        onsetAge, recordDate, category, uuid, lastUpdated, sort, null)))
-		                .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
+		        .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
 		
 		IBundleProvider result = resourceProvider.searchConditions(subjectReference, subjectReference, codeList,
 		    clinicalList, onsetDate, onsetAge, recordDate, category, uuid, lastUpdated, sort, includes);
@@ -270,7 +272,7 @@ public class ConditionFhirResourceProviderTest extends BaseFhirProvenanceResourc
 		
 		when(conditionService.searchConditions(new ConditionSearchParams(patientReference, codeList, clinicalList, onsetDate,
 		        onsetAge, recordDate, category, uuid, lastUpdated, sort, null)))
-		                .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
+		        .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
 		
 		IBundleProvider result = resourceProvider.searchConditions(patientReference, subjectReference, codeList,
 		    clinicalList, onsetDate, onsetAge, recordDate, category, uuid, lastUpdated, sort, includes);
@@ -313,7 +315,7 @@ public class ConditionFhirResourceProviderTest extends BaseFhirProvenanceResourc
 		
 		when(conditionService.searchConditions(new ConditionSearchParams(subjectReference, codeList, clinicalList, onsetDate,
 		        onsetAge, recordDate, category, uuid, lastUpdated, sort, null)))
-		                .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
+		        .thenReturn(new MockIBundleProvider<>(Collections.singletonList(condition), 10, 1));
 		
 		IBundleProvider result = resourceProvider.searchConditions(subjectReference, subjectReference, codeList,
 		    clinicalList, onsetDate, onsetAge, recordDate, category, uuid, lastUpdated, sort, includes);
@@ -323,5 +325,13 @@ public class ConditionFhirResourceProviderTest extends BaseFhirProvenanceResourc
 		assertThat(result, notNullValue());
 		assertThat(resultList, hasSize(greaterThanOrEqualTo(1)));
 		assertThat(resultList.iterator().next().fhirType(), equalTo(FhirConstants.CONDITION));
+	}
+	
+	@Test(expected = PreconditionFailedException.class)
+	public void updateCondition_shouldReturn412WhenAnotherRequestChangedTheConditionFirst() {
+		when(conditionService.update(CONDITION_UUID, condition))
+		        .thenThrow(new ObjectOptimisticLockingFailureException(org.openmrs.Condition.class, 1));
+		
+		resourceProvider.updateCondition(new IdType().setValue(CONDITION_UUID), condition);
 	}
 }

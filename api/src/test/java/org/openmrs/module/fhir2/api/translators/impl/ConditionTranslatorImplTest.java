@@ -15,6 +15,10 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.sameInstance;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Collections;
@@ -403,6 +407,19 @@ public class ConditionTranslatorImplTest {
 	}
 	
 	@Test
+	public void shouldKeepTheCreatorOfAnExistingCondition() {
+		User creator = new User();
+		creator.setUuid(PRACTITIONER_UUID);
+		openmrsCondition.setConditionId(1);
+		openmrsCondition.setCreator(creator);
+		
+		org.openmrs.Condition condition = conditionTranslator.toOpenmrsType(openmrsCondition, fhirCondition);
+		
+		assertThat(condition.getCreator(), sameInstance(creator));
+		verify(creatorReferenceTranslator, never()).toOpenmrsType(any());
+	}
+	
+	@Test
 	public void shouldTranslateConditionCreatorToRecorderFhirType() {
 		User user = new User();
 		user.setUuid(PRACTITIONER_UUID);
@@ -428,13 +445,26 @@ public class ConditionTranslatorImplTest {
 	}
 	
 	@Test
-	public void shouldTranslateOpenMrsDateChangedToVersionId() {
+	public void shouldTranslateOpenMrsVersionToVersionId() {
 		org.openmrs.Condition condition = new org.openmrs.Condition();
 		condition.setDateChanged(new Date());
+		condition.setVersion(3);
 		
 		org.hl7.fhir.r4.model.Condition result = conditionTranslator.toFhirResource(condition);
 		
 		assertThat(result, Matchers.notNullValue());
-		assertThat(result.getMeta().getVersionId(), Matchers.notNullValue());
+		assertThat(result.getMeta().getVersionId(), equalTo("3"));
+	}
+	
+	@Test
+	public void shouldNotSetVersionIdWhenVersionIsNull() {
+		org.openmrs.Condition condition = new org.openmrs.Condition();
+		condition.setDateChanged(new Date());
+		condition.setVersion(null);
+		
+		org.hl7.fhir.r4.model.Condition result = conditionTranslator.toFhirResource(condition);
+		
+		assertThat(result, Matchers.notNullValue());
+		assertThat(result.getMeta().getVersionId(), Matchers.nullValue());
 	}
 }
