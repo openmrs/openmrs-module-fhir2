@@ -12,7 +12,6 @@ package org.openmrs.module.fhir2.api.translators.impl;
 import static lombok.AccessLevel.PROTECTED;
 import static org.apache.commons.lang3.Validate.notNull;
 import static org.openmrs.module.fhir2.api.translators.impl.FhirTranslatorUtils.getLastUpdated;
-import static org.openmrs.module.fhir2.api.translators.impl.FhirTranslatorUtils.getVersionId;
 
 import javax.annotation.Nonnull;
 
@@ -101,7 +100,7 @@ public class ConditionTranslatorImpl implements ConditionTranslator<Condition> {
 		fhirCondition.addCategory(category);
 		
 		fhirCondition.getMeta().setLastUpdated(getLastUpdated(condition));
-		fhirCondition.getMeta().setVersionId(getVersionId(condition));
+		fhirCondition.getMeta().setVersionId(condition.getVersion() == null ? null : String.valueOf(condition.getVersion()));
 		
 		return fhirCondition;
 	}

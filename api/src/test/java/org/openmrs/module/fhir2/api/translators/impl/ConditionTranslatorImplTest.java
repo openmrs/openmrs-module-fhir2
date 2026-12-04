@@ -428,13 +428,26 @@ public class ConditionTranslatorImplTest {
 	}
 	
 	@Test
-	public void shouldTranslateOpenMrsDateChangedToVersionId() {
+	public void shouldTranslateOpenMrsVersionToVersionId() {
 		org.openmrs.Condition condition = new org.openmrs.Condition();
 		condition.setDateChanged(new Date());
+		condition.setVersion(3);
 		
 		org.hl7.fhir.r4.model.Condition result = conditionTranslator.toFhirResource(condition);
 		
 		assertThat(result, Matchers.notNullValue());
-		assertThat(result.getMeta().getVersionId(), Matchers.notNullValue());
+		assertThat(result.getMeta().getVersionId(), equalTo("3"));
+	}
+	
+	@Test
+	public void shouldNotSetVersionIdWhenVersionIsNull() {
+		org.openmrs.Condition condition = new org.openmrs.Condition();
+		condition.setDateChanged(new Date());
+		condition.setVersion(null);
+		
+		org.hl7.fhir.r4.model.Condition result = conditionTranslator.toFhirResource(condition);
+		
+		assertThat(result, Matchers.notNullValue());
+		assertThat(result.getMeta().getVersionId(), Matchers.nullValue());
 	}
 }
