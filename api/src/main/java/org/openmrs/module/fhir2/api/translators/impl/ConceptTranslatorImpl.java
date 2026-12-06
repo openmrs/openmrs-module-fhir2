@@ -14,6 +14,7 @@ import static lombok.AccessLevel.PROTECTED;
 import javax.annotation.Nonnull;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -93,7 +94,8 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 		// ie { "http://loinc.org" : { "SAME-AS" : ["108-5"], "NARROWER-THAN": ["108-8", "108-9"] }}
 		// Sets (not single codes) so that several mappings with the same map type are not overwritten,
 		// and so that duplicate mappings of the same code count once.
-		Map<String, Map<String, Set<String>>> systemUrlToCodeMap = new LinkedHashMap<>();
+		// The outer map is a HashMap (as on master) so the order of the sources is unchanged.
+		Map<String, Map<String, Set<String>>> systemUrlToCodeMap = new HashMap<>();
 		for (ConceptMap mapping : concept.getConceptMappings()) {
 			if (mapping.getConceptMapType() != null) {
 				ConceptMapType mapType = mapping.getConceptMapType();
@@ -152,21 +154,18 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 								addConceptsToMap(mapTypeToConcepts, allMatchingConcepts, conceptSource.get(),
 								    coding.getCode());
 								
-								// SAME-AS match: return it only if exactly one concept has it, otherwise ambiguous
-								Set<Concept> sameAsConcepts = mapTypeToConcepts.get(SAME_AS);
-								if (sameAsConcepts != null && !sameAsConcepts.isEmpty()) {
-									if (sameAsConcepts.size() == 1) {
-										return sameAsConcepts.iterator().next();
-									}
-									continue;
+								// candidates: the SAME-AS concepts if there are any, otherwise every matching concept
+								Set<Concept> candidates = mapTypeToConcepts.get(SAME_AS);
+								if (candidates == null || candidates.isEmpty()) {
+									candidates = new LinkedHashSet<>();
+									mapTypeToConcepts.values().forEach(candidates::addAll);
 								}
 								
-								// no SAME-AS: return the concept only if exactly one distinct concept matches
-								Set<Concept> allConcepts = new LinkedHashSet<>();
-								mapTypeToConcepts.values().forEach(allConcepts::addAll);
-								if (allConcepts.size() == 1) {
-									return allConcepts.iterator().next();
+								Concept match = selectConcept(candidates);
+								if (match != null) {
+									return match;
 								}
+								// ambiguous: fall through and try the next coding
 							}
 						}
 					}
@@ -206,6 +205,27 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 				}
 			}
 		});
+	}
+	
+	/**
+	 * Picks the concept to use from a set of candidates: exactly one candidate returns it (even if
+	 * retired); several candidates return the only non-retired one, otherwise null (ambiguous).
+	 */
+	private Concept selectConcept(Set<Concept> candidates) {
+		if (candidates.size() == 1) {
+			return candidates.iterator().next();
+		}
+		
+		Concept nonRetired = null;
+		for (Concept candidate : candidates) {
+			if (!Boolean.TRUE.equals(candidate.getRetired())) {
+				if (nonRetired != null) {
+					return null; // more than one non-retired concept: ambiguous
+				}
+				nonRetired = candidate;
+			}
+		}
+		return nonRetired;
 	}
 	
 	private String getSourceUrl(ConceptSource conceptSource, Collection<FhirConceptSource> fhirConceptSources) {

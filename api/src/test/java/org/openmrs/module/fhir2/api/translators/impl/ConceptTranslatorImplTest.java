@@ -172,6 +172,86 @@ public class ConceptTranslatorImplTest {
 	}
 	
 	@Test
+	public void shouldReturnActiveConceptIfOneSAME_ASConceptIsRetiredAndOneIsActive() {
+		Concept retired = newConcept("1234-666-001");
+		retired.setRetired(true);
+		addMapping(retired, sameAs, ciel, "1650");
+		addMapping(concept, sameAs, ciel, "1650");
+		
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1650")).thenReturn(Arrays.asList(concept, retired));
+		
+		Concept result = conceptTranslator.toOpenmrsType(cielCoding("1650"));
+		assertThat(result, notNullValue());
+		assertThat(result.getUuid(), equalTo(CONCEPT_UUID));
+	}
+	
+	@Test
+	public void shouldReturnNullIfTwoActiveAndOneRetiredConceptsShareSAME_ASCode() {
+		Concept retired = newConcept("1234-666-001");
+		retired.setRetired(true);
+		Concept active2 = newConcept("1234-666-002");
+		addMapping(retired, sameAs, ciel, "1650");
+		addMapping(concept, sameAs, ciel, "1650");
+		addMapping(active2, sameAs, ciel, "1650");
+		
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1650"))
+		        .thenReturn(Arrays.asList(concept, active2, retired));
+		
+		assertThat(conceptTranslator.toOpenmrsType(cielCoding("1650")), nullValue());
+	}
+	
+	@Test
+	public void shouldReturnActiveConceptIfNoSAME_ASAndOneRetiredAndOneActiveWithSameMapType() {
+		Concept retired = newConcept("1234-666-001");
+		retired.setRetired(true);
+		addMapping(retired, broaderThan, ciel, "1650");
+		addMapping(concept, broaderThan, ciel, "1650");
+		
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1650")).thenReturn(Arrays.asList(concept, retired));
+		
+		Concept result = conceptTranslator.toOpenmrsType(cielCoding("1650"));
+		assertThat(result, notNullValue());
+		assertThat(result.getUuid(), equalTo(CONCEPT_UUID));
+	}
+	
+	@Test
+	public void shouldReturnNullIfAllMatchingConceptsAreRetired() {
+		Concept retired1 = newConcept("1234-666-001");
+		retired1.setRetired(true);
+		Concept retired2 = newConcept("1234-666-002");
+		retired2.setRetired(true);
+		addMapping(retired1, broaderThan, ciel, "1650");
+		addMapping(retired2, broaderThan, ciel, "1650");
+		
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1650")).thenReturn(Arrays.asList(retired1, retired2));
+		
+		assertThat(conceptTranslator.toOpenmrsType(cielCoding("1650")), nullValue());
+	}
+	
+	@Test
+	public void shouldTryNextCodingIfFirstCodingIsAmbiguous() {
+		Concept concept2 = newConcept("1234-666-999");
+		addMapping(concept, sameAs, ciel, "1650");
+		addMapping(concept2, sameAs, ciel, "1650"); // CIEL 1650 is ambiguous: two SAME-AS concepts
+		addMapping(concept, sameAs, loinc, "1000-1"); // LOINC 1000-1 resolves to concept
+		
+		CodeableConcept codeableConcept = new CodeableConcept();
+		Coding ambiguous = codeableConcept.addCoding();
+		ambiguous.setSystem(FhirTestConstants.CIEL_SYSTEM_URN);
+		ambiguous.setCode("1650");
+		Coding resolvable = codeableConcept.addCoding();
+		resolvable.setSystem(FhirTestConstants.LOINC_SYSTEM_URL);
+		resolvable.setCode("1000-1");
+		
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1650")).thenReturn(Arrays.asList(concept, concept2));
+		when(conceptService.getConceptsWithAnyMappingInSource(loinc, "1000-1")).thenReturn(Arrays.asList(concept));
+		
+		Concept result = conceptTranslator.toOpenmrsType(codeableConcept);
+		assertThat(result, notNullValue());
+		assertThat(result.getUuid(), equalTo(CONCEPT_UUID));
+	}
+	
+	@Test
 	public void shouldTranslateLOINCCodeableConceptToConceptWithSAMEASMapType() {
 		addMapping(sameAs, loinc, "1000-1");
 		CodeableConcept codeableConcept = new CodeableConcept();
@@ -540,6 +620,21 @@ public class ConceptTranslatorImplTest {
 	}
 	
 	@Test
+	public void shouldHandleEachSourceSeparately() {
+		addMapping(sameAs, ciel, "1650"); // CIEL resolves: SAME-AS
+		addMapping(broaderThan, loinc, "1000-1"); // LOINC ambiguous: two codes, no SAME-AS
+		addMapping(broaderThan, loinc, "1000-2");
+		
+		CodeableConcept result = conceptTranslator.toFhirResource(concept);
+		
+		// UUID coding + CIEL coding only; nothing for LOINC
+		assertThat(result.getCoding(), hasSize(2));
+		assertThat(result.getCoding(), hasItem(
+		    allOf(hasProperty("system", equalTo(FhirTestConstants.CIEL_SYSTEM_URN)), hasProperty("code", equalTo("1650")))));
+		assertThat(result.getCoding(), not(hasItem(hasProperty("system", equalTo(FhirTestConstants.LOINC_SYSTEM_URL)))));
+	}
+	
+	@Test
 	public void shouldNotTranslateCodeableConceptToConceptIfMultipleConceptsHaveSameNonSAME_ASMapType() {
 		Concept concept2 = new Concept();
 		concept2.setUuid("1234-666-999");
@@ -596,11 +691,7 @@ public class ConceptTranslatorImplTest {
 	}
 	
 	private void addMapping(ConceptMapType mapType, ConceptSource conceptSource, String code) {
-		ConceptMap m = new ConceptMap();
-		m.setConceptMapType(mapType);
-		m.setConcept(concept);
-		m.setConceptReferenceTerm(new ConceptReferenceTerm(conceptSource, code, code));
-		concept.addConceptMapping(m);
+		addMapping(concept, mapType, conceptSource, code);
 	}
 	
 	private void addMapping(Concept target, ConceptMapType mapType, ConceptSource conceptSource, String code) {
@@ -609,5 +700,20 @@ public class ConceptTranslatorImplTest {
 		m.setConcept(target);
 		m.setConceptReferenceTerm(new ConceptReferenceTerm(conceptSource, code, code));
 		target.addConceptMapping(m);
+	}
+	
+	private Concept newConcept(String uuid) {
+		Concept c = new Concept();
+		c.setUuid(uuid);
+		c.addName(new ConceptName("Sample Concept", Locale.ENGLISH));
+		return c;
+	}
+	
+	private CodeableConcept cielCoding(String code) {
+		CodeableConcept codeableConcept = new CodeableConcept();
+		Coding coding = codeableConcept.addCoding();
+		coding.setSystem(FhirTestConstants.CIEL_SYSTEM_URN);
+		coding.setCode(code);
+		return codeableConcept;
 	}
 }
