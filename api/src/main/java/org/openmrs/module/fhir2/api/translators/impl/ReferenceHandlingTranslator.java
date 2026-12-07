@@ -36,6 +36,7 @@ import org.openmrs.User;
 import org.openmrs.Visit;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.translators.OrderIdentifierTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.module.fhir2.api.util.FhirUtils;
 
 @Slf4j
@@ -54,6 +55,13 @@ public final class ReferenceHandlingTranslator {
 	}
 	
 	public static Reference createValueSetReference(@Nonnull Concept concept) {
+		// the refusal is tested before getSet(), which a mask answers false: whether a refused concept is
+		// a set is itself unknowable here, and reading false off the mask would drop the element silently
+		// where the decision is to say that something was withheld
+		if (concept != null && FhirMaskingUtils.isRefused(concept)) {
+			return FhirMaskingUtils.maskedReference();
+		}
+		
 		if (concept == null || !concept.getSet()) {
 			return null;
 		}
@@ -62,7 +70,12 @@ public final class ReferenceHandlingTranslator {
 	}
 	
 	public static Reference createMedicationReference(@Nonnull Drug drug) {
-		return createReferenceOfType(drug, FhirConstants.MEDICATION).setDisplay(drug.getDisplayName());
+		Reference reference = createReferenceOfType(drug, FhirConstants.MEDICATION);
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
+		
+		return reference.setDisplay(drug.getDisplayName());
 	}
 	
 	public static Reference createObservationReference(@Nonnull Obs obs) {
@@ -74,11 +87,19 @@ public final class ReferenceHandlingTranslator {
 	}
 	
 	public static Reference createLocationReference(@Nonnull Location location) {
-		return createReferenceOfType(location, FhirConstants.LOCATION).setDisplay(getMetadataTranslation(location));
+		Reference reference = createReferenceOfType(location, FhirConstants.LOCATION);
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
+		
+		return reference.setDisplay(getMetadataTranslation(location));
 	}
 	
 	public static Reference createPatientReference(@Nonnull Patient patient) {
 		Reference reference = createReferenceOfType(patient, FhirConstants.PATIENT);
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
 		
 		StringBuilder sb = new StringBuilder();
 		if (patient.getPersonName() != null) {
@@ -106,9 +127,16 @@ public final class ReferenceHandlingTranslator {
 	
 	public static Reference createPractitionerReference(@Nonnull User user) {
 		Reference reference = createReferenceOfType(user, FhirConstants.PRACTITIONER);
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
 		
 		if (user.getPerson() != null) {
-			if (user.getPerson().getPersonName() != null) {
+			// the person, not the user: the name is read off a record of its own, which a rule can refuse
+			// while allowing the user that points at it
+			if (FhirMaskingUtils.isRefused(user.getPerson())) {
+				FhirMaskingUtils.maskDisplay(reference);
+			} else if (user.getPerson().getPersonName() != null) {
 				reference.setDisplay(user.getPerson().getPersonName().getFullName());
 			}
 		}
@@ -118,10 +146,15 @@ public final class ReferenceHandlingTranslator {
 	
 	public static Reference createPractitionerReference(@Nonnull Provider provider) {
 		Reference reference = createReferenceOfType(provider, FhirConstants.PRACTITIONER);
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
 		
 		if (provider.getPerson() != null) {
 			Person person = provider.getPerson();
-			if (person.getPersonName() != null) {
+			if (FhirMaskingUtils.isRefused(person)) {
+				FhirMaskingUtils.maskDisplay(reference);
+			} else if (person.getPersonName() != null) {
 				reference.setDisplay(person.getPersonName().getFullName());
 			}
 		}
@@ -198,7 +231,20 @@ public final class ReferenceHandlingTranslator {
 		return FhirUtils.referenceToId(reference.getReference());
 	}
 	
+	/**
+	 * The one place a reference is built from a domain object, so the rules are asked once per
+	 * reference and every {@code createXReference} above inherits the check. A refused record yields
+	 * {@link FhirMaskingUtils#maskedReference()}, which the callers that go on to compute a display
+	 * recognise through {@link FhirMaskingUtils#isMasked(org.hl7.fhir.r4.model.Element)} and leave
+	 * alone - the display is
+	 * read off the record being masked, so computing it from the mask would put an empty string where
+	 * the name was.
+	 */
 	private static Reference createReferenceOfType(@Nonnull OpenmrsObject object, @Nonnull String referenceType) {
+		if (FhirMaskingUtils.isRefused(object)) {
+			return FhirMaskingUtils.maskedReference();
+		}
+		
 		return createReferenceOfType(object.getUuid(), referenceType);
 	}
 	

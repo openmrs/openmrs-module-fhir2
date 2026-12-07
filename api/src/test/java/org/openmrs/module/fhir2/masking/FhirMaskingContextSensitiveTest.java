@@ -1,0 +1,209 @@
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public License,
+ * v. 2.0. If a copy of the MPL was not distributed with this file, You can
+ * obtain one at http://mozilla.org/MPL/2.0/. OpenMRS is also distributed under
+ * the terms of the Healthcare Disclaimer located at http://openmrs.org/license.
+ *
+ * Copyright (C) OpenMRS Inc. OpenMRS is a registered trademark and the OpenMRS
+ * graphic logo is a trademark of OpenMRS Inc.
+ */
+package org.openmrs.module.fhir2.masking;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.List;
+
+import ca.uhn.fhir.rest.api.server.IBundleProvider;
+import ca.uhn.fhir.rest.param.TokenAndListParam;
+import ca.uhn.fhir.rest.param.TokenParam;
+import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
+import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.Reference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openmrs.Concept;
+import org.openmrs.Person;
+import org.openmrs.Provider;
+import org.openmrs.api.context.Context;
+import org.openmrs.module.fhir2.BaseFhirContextSensitiveTest;
+import org.openmrs.module.fhir2.FhirConstants;
+import org.openmrs.module.fhir2.api.FhirPatientService;
+import org.openmrs.module.fhir2.api.dao.FhirPatientDao;
+import org.openmrs.module.fhir2.api.search.SearchQuery;
+import org.openmrs.module.fhir2.api.search.SearchQueryInclude;
+import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
+import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
+import org.openmrs.module.fhir2.api.translators.PatientTranslator;
+import org.openmrs.module.fhir2.api.translators.impl.ReferenceHandlingTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
+import org.openmrs.security.AuthorizationRules;
+import org.openmrs.security.OpenmrsPermissionEvaluator;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * What a {@link org.openmrs.security.DomainObjectAuthorizationRule} does to a FHIR read. Every test
+ * here disarms its own rule and asserts the same read then succeeds, so a check that stops being
+ * made fails the test rather than passing it quietly.
+ */
+public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTest {
+	
+	private static final String PATIENT_UUID = "da7f524f-27ce-4bb2-86d6-6d1d05312bd5"; // patient 2, standard test dataset
+	
+	private static final int START_INDEX = 0;
+	
+	private static final int END_INDEX = 10;
+	
+	@Autowired
+	private OpenmrsPermissionEvaluator evaluator;
+	
+	@Autowired
+	private FhirPatientService patientService;
+	
+	@Autowired
+	private ConceptTranslator conceptTranslator;
+	
+	@Autowired
+	private PatientTranslator patientTranslator;
+	
+	@Autowired
+	private FhirPatientDao patientDao;
+	
+	@Autowired
+	private SearchQueryInclude<org.hl7.fhir.r4.model.Patient> searchQueryInclude;
+	
+	@Autowired
+	private SearchQuery<org.openmrs.Patient, org.hl7.fhir.r4.model.Patient, FhirPatientDao, PatientTranslator, SearchQueryInclude<org.hl7.fhir.r4.model.Patient>> searchQuery;
+	
+	private MaskingTestRule patientRule;
+	
+	private MaskingTestRule personRule;
+	
+	private MaskingTestRule conceptRule;
+	
+	@BeforeEach
+	public void registerRules() {
+		patientRule = new MaskingTestRule(org.openmrs.Patient.class, null);
+		personRule = new MaskingTestRule(Person.class, null);
+		conceptRule = new MaskingTestRule(Concept.class, null);
+		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule);
+	}
+	
+	@AfterEach
+	public void unregisterRules() {
+		// the evaluator is a singleton of the context the whole suite shares, so a rule left behind is a
+		// rule every later test in the JVM has
+		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule);
+	}
+	
+	@Test
+	public void get_shouldReportARefusedPatientAsNotFound() {
+		patientRule.deniedUuid = PATIENT_UUID;
+		
+		// the same answer a uuid nobody has gets: anything else would confirm that this one exists
+		assertThrows(ResourceNotFoundException.class, () -> patientService.get(PATIENT_UUID));
+		
+		patientRule.deniedUuid = null;
+		
+		assertThat(patientService.get(PATIENT_UUID), is(notNullValue()));
+	}
+	
+	@Test
+	public void createPatientReference_shouldWithholdTheWholeReferenceForARefusedPatient() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		patientRule.deniedUuid = PATIENT_UUID;
+		
+		Reference masked = ReferenceHandlingTranslator.createPatientReference(patient);
+		
+		assertThat(FhirMaskingUtils.isMasked(masked), is(true));
+		// not Patient/effaced0-..., which is what the mask's own uuid would have produced
+		assertThat(masked.getReference(), is(nullValue()));
+		assertThat(masked.getDisplay(), is(nullValue()));
+		
+		patientRule.deniedUuid = null;
+		
+		Reference reference = ReferenceHandlingTranslator.createPatientReference(patient);
+		
+		assertThat(FhirMaskingUtils.isMasked(reference), is(false));
+		assertThat(reference.getReference(), equalTo(FhirConstants.PATIENT + "/" + PATIENT_UUID));
+	}
+	
+	@Test
+	public void createPractitionerReference_shouldWithholdOnlyTheDisplayWhenThePersonIsRefused() {
+		Person person = Context.getPersonService().getPersonByUuid(PATIENT_UUID);
+		assertThat(person, is(notNullValue()));
+		
+		Provider provider = new Provider();
+		provider.setUuid("f9badd80-ab76-11e2-9e96-0800200c9a66");
+		provider.setPerson(person);
+		
+		personRule.deniedUuid = person.getUuid();
+		
+		Reference masked = ReferenceHandlingTranslator.createPractitionerReference(provider);
+		
+		// the provider was never refused, so its reference stays usable - only the name it borrowed goes
+		assertThat(masked.getReference(), equalTo(FhirConstants.PRACTITIONER + "/f9badd80-ab76-11e2-9e96-0800200c9a66"));
+		assertThat(masked.getDisplay(), is(nullValue()));
+		assertThat(masked.getDisplayElement().hasExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI), is(true));
+		
+		personRule.deniedUuid = null;
+		
+		Reference reference = ReferenceHandlingTranslator.createPractitionerReference(provider);
+		
+		assertThat(reference.getDisplay(), is(notNullValue()));
+		assertThat(reference.getDisplayElement().hasExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI), is(false));
+	}
+	
+	@Test
+	public void toFhirResource_shouldWithholdARefusedConceptWithoutPoisoningTheCache() {
+		Concept concept = Context.getConceptService().getAllConcepts().get(0);
+		conceptRule.deniedUuid = concept.getUuid();
+		
+		CodeableConcept masked = conceptTranslator.toFhirResource(concept);
+		
+		assertThat(FhirMaskingUtils.isMasked(masked), is(true));
+		assertThat(masked.getText(), is(nullValue()));
+		assertThat(masked.getCoding(), is(org.hamcrest.Matchers.empty()));
+		
+		conceptRule.deniedUuid = null;
+		
+		// the mask was never written to the cache, so the real value is still available to someone allowed
+		// to read it - the cache is keyed by concept and shared by every user
+		CodeableConcept unmasked = conceptTranslator.toFhirResource(concept);
+		
+		assertThat(FhirMaskingUtils.isMasked(unmasked), is(false));
+		assertThat(unmasked.getCoding().size(), is(greaterThan(0)));
+	}
+	
+	@Test
+	public void search_shouldLeaveOutARefusedRowAndReportNoTotal() {
+		SearchParameterMap theParams = new SearchParameterMap().addParameter(FhirConstants.COMMON_SEARCH_HANDLER,
+		    FhirConstants.ID_PROPERTY, new TokenAndListParam().addAnd(new TokenParam(PATIENT_UUID)));
+		
+		patientRule.deniedUuid = PATIENT_UUID;
+		
+		IBundleProvider refused = searchQuery.getQueryResults(theParams, patientDao, patientTranslator, searchQueryInclude);
+		
+		assertThat(getResources(refused), is(org.hamcrest.Matchers.empty()));
+		// the count comes from the query, which cannot ask the rules, so it is not reported at all rather
+		// than reported wrong
+		assertThat(refused.size(), is(nullValue()));
+		
+		patientRule.deniedUuid = null;
+		
+		IBundleProvider allowed = searchQuery.getQueryResults(theParams, patientDao, patientTranslator, searchQueryInclude);
+		
+		assertThat(getResources(allowed).size(), is(1));
+	}
+	
+	private List<IBaseResource> getResources(IBundleProvider results) {
+		return results.getResources(START_INDEX, END_INDEX);
+	}
+}

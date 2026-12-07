@@ -406,6 +406,20 @@ public final class FhirConstants {
 	
 	public static final String DIAGNOSIS_RANK_EXTENSION_URI = "http://fhir.openmrs.org/R4/StructureDefinition/diagnosis-rank";
 	
+	/**
+	 * Marks an element left empty on purpose, saying why. Used here with
+	 * {@link #DATA_ABSENT_REASON_MASKED} for a record a DomainObjectAuthorizationRule refuses.
+	 */
+	public static final String DATA_ABSENT_REASON_EXTENSION_URI = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
+	
+	/** "The information is not available due to security, privacy or related reasons." */
+	public static final String DATA_ABSENT_REASON_MASKED = "masked";
+	
+	/** Says that content the user may not read was removed from a response. */
+	public static final String SECURITY_LABEL_SUBSETTED_SYSTEM_URI = "http://terminology.hl7.org/CodeSystem/v3-ObservationValue";
+	
+	public static final String SECURITY_LABEL_SUBSETTED = "SUBSETTED";
+	
 	public static final String CONDITION_CLINICAL_SYSTEM_URI = HL7_FHIR_CODE_SYSTEM_PREFIX + "/condition-clinical";
 	
 	public static final String CONDITION_VER_STATUS_SYSTEM_URI = HL7_FHIR_CODE_SYSTEM_PREFIX + "/condition-ver-status";
