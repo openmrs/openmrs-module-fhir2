@@ -236,9 +236,8 @@ public final class ReferenceHandlingTranslator {
 	 * reference and every {@code createXReference} above inherits the check. A refused record yields
 	 * {@link FhirMaskingUtils#maskedReference()}, which the callers that go on to compute a display
 	 * recognise through {@link FhirMaskingUtils#isMasked(org.hl7.fhir.r4.model.Element)} and leave
-	 * alone - the display is
-	 * read off the record being masked, so computing it from the mask would put an empty string where
-	 * the name was.
+	 * alone - the display is read off the record being masked, so computing it from the mask would put
+	 * an empty string where the name was.
 	 */
 	private static Reference createReferenceOfType(@Nonnull OpenmrsObject object, @Nonnull String referenceType) {
 		if (FhirMaskingUtils.isRefused(object)) {

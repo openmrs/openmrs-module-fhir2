@@ -49,9 +49,9 @@ import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * What a {@link org.openmrs.security.DomainObjectAuthorizationRule} does to a FHIR read. Every test
- * here disarms its own rule and asserts the same read then succeeds, so a check that stops being
- * made fails the test rather than passing it quietly.
+ * What a {@link org.openmrs.security.DomainObjectAuthorizationRule} does to a FHIR read, and to a
+ * write of a record it refuses. Every test here disarms its own rule and asserts the same operation
+ * then succeeds, so a check that stops being made fails the test rather than passing it quietly.
  */
 public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTest {
 	
@@ -113,6 +113,37 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		patientRule.deniedUuid = null;
 		
 		assertThat(patientService.get(PATIENT_UUID), is(notNullValue()));
+	}
+	
+	@Test
+	public void update_shouldRefuseToWriteToARefusedPatient() {
+		org.hl7.fhir.r4.model.Patient fhirPatient = patientService.get(PATIENT_UUID);
+		
+		patientRule.deniedUuid = PATIENT_UUID;
+		
+		// a user who cannot be shown the record must not be able to overwrite it either
+		assertThrows(ResourceNotFoundException.class, () -> patientService.update(PATIENT_UUID, fhirPatient));
+		
+		patientRule.deniedUuid = null;
+		
+		assertThat(patientService.update(PATIENT_UUID, fhirPatient), is(notNullValue()));
+	}
+	
+	@Test
+	public void delete_shouldRefuseToVoidARefusedPatientAndLeaveItIntact() {
+		patientRule.deniedUuid = PATIENT_UUID;
+		
+		assertThrows(ResourceNotFoundException.class, () -> patientService.delete(PATIENT_UUID));
+		
+		patientRule.deniedUuid = null;
+		
+		// the point of the test: the rules are asked before the void, not after. getDao().delete(uuid)
+		// returns what it voided, so checking its result would refuse a record that was already gone
+		assertThat(Context.getPatientService().getPatientByUuid(PATIENT_UUID).getVoided(), is(false));
+		
+		patientService.delete(PATIENT_UUID);
+		
+		assertThat(Context.getPatientService().getPatientByUuid(PATIENT_UUID).getVoided(), is(true));
 	}
 	
 	@Test
