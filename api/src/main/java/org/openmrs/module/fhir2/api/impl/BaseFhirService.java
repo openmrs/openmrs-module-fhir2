@@ -40,6 +40,7 @@ import org.openmrs.module.fhir2.api.FhirService;
 import org.openmrs.module.fhir2.api.dao.FhirDao;
 import org.openmrs.module.fhir2.api.translators.OpenmrsFhirTranslator;
 import org.openmrs.module.fhir2.api.translators.UpdatableOpenmrsTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.module.fhir2.api.util.FhirUtils;
 import org.openmrs.module.fhir2.api.util.JsonPatchUtils;
 import org.openmrs.module.fhir2.api.util.XmlPatchUtils;
@@ -87,13 +88,24 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			        "Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid + " is gone/deleted");
 		}
 		
+		// the same 404 a uuid nobody has would get: a distinct status, or a different message, would tell
+		// the caller that the record exists and that something refused it
+		if (FhirMaskingUtils.isRefused(openmrsObj)) {
+			throw resourceNotFound(uuid);
+		}
+		
 		return getTranslator().toFhirResource(openmrsObj);
 	}
 	
+	/**
+	 * Also the path _include takes, so a refused resource is left out of the included set rather than
+	 * refused the whole request: the entries the caller did ask for are theirs to read.
+	 */
 	@Override
 	public List<T> get(@Nonnull Collection<String> uuids) {
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
-		return getDao().get(uuids).stream().map(translator::toFhirResource).collect(Collectors.toList());
+		return getDao().get(uuids).stream().filter(openmrsObj -> !FhirMaskingUtils.isRefused(openmrsObj))
+		        .map(translator::toFhirResource).collect(Collectors.toList());
 	}
 	
 	@Override

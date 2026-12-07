@@ -34,6 +34,7 @@ import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirConceptService;
 import org.openmrs.module.fhir2.api.FhirConceptSourceService;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.module.fhir2.model.FhirConceptSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -61,6 +62,13 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 	public CodeableConcept toFhirResource(@Nonnull Concept concept) {
 		if (concept == null) {
 			return null;
+		}
+		
+		// Ahead of the cache, and never written to it: the cache is keyed by concept and shared by every
+		// user, so a mask stored in it would be served to someone allowed to read the concept, and a
+		// cached concept would be served to someone refused it. Only unmasked values go in.
+		if (FhirMaskingUtils.isRefused(concept)) {
+			return FhirMaskingUtils.maskedCodeableConcept();
 		}
 		
 		Cache cache = cacheManager != null ? cacheManager.getCache(CACHE_NAME) : null;
