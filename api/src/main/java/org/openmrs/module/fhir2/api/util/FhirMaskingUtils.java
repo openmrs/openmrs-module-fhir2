@@ -9,9 +9,16 @@
  */
 package org.openmrs.module.fhir2.api.util;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
+import org.hl7.fhir.r4.model.Base;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.DomainResource;
 import org.hl7.fhir.r4.model.Element;
+import org.hl7.fhir.r4.model.Property;
 import org.hl7.fhir.r4.model.Reference;
 import org.openmrs.OpenmrsObject;
 import org.openmrs.api.context.Context;
@@ -52,15 +59,28 @@ public final class FhirMaskingUtils {
 			return true;
 		}
 		
-		// A rule is asked about an Authentication, which LegacyContextAuthentication takes from the
-		// security context when one is published and builds from the UserContext otherwise, so either
-		// alone is enough to judge by and only the absence of both leaves nothing to ask with.
-		if (!Context.isSessionOpen() && SecurityContextHolder.getContext().getAuthentication() == null) {
+		if (!rulesCanApply()) {
 			return false;
 		}
 		
 		OpenmrsObject openmrsObject = (OpenmrsObject) object;
 		return Authorize.isMasked(Authorize.maskIfDenied(openmrsObject));
+	}
+	
+	/**
+	 * Whether there is anyone to judge by, and therefore anything a rule could refuse.
+	 * <p>
+	 * A rule is asked about an {@code Authentication}, which {@code LegacyContextAuthentication} takes
+	 * from the security context when one is published and builds from the {@code UserContext}
+	 * otherwise, so either alone is enough and only the absence of both leaves nothing to ask with.
+	 * <p>
+	 * False is the answer in a unit test of this module, or of a module depending on it, which is why
+	 * every entry point here has to consult this before reaching for the service context: nothing can
+	 * have been loaded from the database without an identity, so the only records in play are ones the
+	 * test built itself, and {@code Context.getRegisteredComponents} would throw rather than answer.
+	 */
+	public static boolean rulesCanApply() {
+		return Context.isSessionOpen() || SecurityContextHolder.getContext().getAuthentication() != null;
 	}
 	
 	/**
@@ -112,5 +132,48 @@ public final class FhirMaskingUtils {
 	 */
 	public static boolean isMasked(Element element) {
 		return element != null && element.hasExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI);
+	}
+	
+	/**
+	 * Whether anything anywhere in {@code base} was withheld - a reference, a coding, or a display
+	 * nested any number of levels down.
+	 * <p>
+	 * Asked of the representation the server itself builds from the stored record, never of a payload a
+	 * client sent: a client that strips the extension would otherwise be told there is nothing hidden.
+	 *
+	 * @param base a resource or element, may be null
+	 * @return true if any element under {@code base} carries the masked marker
+	 */
+	public static boolean containsMask(Base base) {
+		return containsMask(base, Collections.newSetFromMap(new IdentityHashMap<>()));
+	}
+	
+	/**
+	 * @param visited elements already walked, by identity: {@code Reference.getResource()} can point
+	 *            back at an ancestor, and a FHIR tree with a resolved reference in it is not a tree
+	 */
+	private static boolean containsMask(Base base, Set<Base> visited) {
+		if (base == null || !visited.add(base)) {
+			return false;
+		}
+		
+		if (base instanceof Element && ((Element) base).hasExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI)) {
+			return true;
+		}
+		
+		if (base instanceof DomainResource
+		        && ((DomainResource) base).hasExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI)) {
+			return true;
+		}
+		
+		for (Property child : base.children()) {
+			for (Base value : child.getValues()) {
+				if (containsMask(value, visited)) {
+					return true;
+				}
+			}
+		}
+		
+		return false;
 	}
 }

@@ -68,6 +68,38 @@ public class FhirMaskingUtilsTest {
 	}
 	
 	@Test
+	public void containsMask_shouldFindAMaskNestedAnywhereInAResource() {
+		org.hl7.fhir.r4.model.Encounter encounter = new org.hl7.fhir.r4.model.Encounter();
+		encounter.setSubject(new Reference("Patient/61b38324-e2fd-4feb-95b7-9e9a2a4400df"));
+		
+		assertThat(FhirMaskingUtils.containsMask(encounter), is(false));
+		
+		// two levels down and inside a repeating element, which is where a withheld location sits
+		encounter.addLocation().setLocation(FhirMaskingUtils.maskedReference());
+		
+		assertThat(FhirMaskingUtils.containsMask(encounter), is(true));
+	}
+	
+	@Test
+	public void containsMask_shouldFindAWithheldDisplayOnAnOtherwiseUsableReference() {
+		org.hl7.fhir.r4.model.Encounter encounter = new org.hl7.fhir.r4.model.Encounter();
+		Reference performer = new Reference("Practitioner/61b38324-e2fd-4feb-95b7-9e9a2a4400df");
+		encounter.addParticipant().setIndividual(performer);
+		
+		assertThat(FhirMaskingUtils.containsMask(encounter), is(false));
+		
+		// the mask is on the display's own element, not on the reference, so a shallow check would miss it
+		FhirMaskingUtils.maskDisplay(performer);
+		
+		assertThat(FhirMaskingUtils.containsMask(encounter), is(true));
+	}
+	
+	@Test
+	public void containsMask_shouldReturnFalseForNull() {
+		assertThat(FhirMaskingUtils.containsMask(null), is(false));
+	}
+	
+	@Test
 	public void maskDisplay_shouldWithholdOnlyTheDisplay() {
 		Reference reference = new Reference().setReference("Practitioner/61b38324-e2fd-4feb-95b7-9e9a2a4400df")
 		        .setType("Practitioner");
