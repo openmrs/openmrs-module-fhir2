@@ -40,6 +40,7 @@ import org.openmrs.module.fhir2.BaseFhirContextSensitiveTest;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirEncounterService;
 import org.openmrs.module.fhir2.api.FhirPatientService;
+import org.openmrs.module.fhir2.api.MaskedWritePolicy;
 import org.openmrs.module.fhir2.api.dao.FhirPatientDao;
 import org.openmrs.module.fhir2.api.search.SearchQuery;
 import org.openmrs.module.fhir2.api.search.SearchQueryInclude;
@@ -51,6 +52,8 @@ import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.security.AuthorizationRules;
 import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * What a {@link org.openmrs.security.DomainObjectAuthorizationRule} does to a FHIR read, and to a
@@ -97,6 +100,10 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	
 	private MaskingTestRule locationRule;
 	
+	private static final String POLICY_BEAN_NAME = "fhirMaskingContextSensitiveTestPolicy";
+	
+	private boolean policyRegistered;
+	
 	@BeforeEach
 	public void registerRules() {
 		patientRule = new MaskingTestRule(org.openmrs.Patient.class, null);
@@ -111,6 +118,27 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		// the evaluator is a singleton of the context the whole suite shares, so a rule left behind is a
 		// rule every later test in the JVM has
 		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule);
+	}
+	
+	@AfterEach
+	public void unregisterPolicy() {
+		// same hazard as a rule, and worse: a policy left behind would let a later test's write keep a
+		// withheld field without anything in that test saying so
+		if (policyRegistered) {
+			((DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext).getBeanFactory())
+			        .destroySingleton(POLICY_BEAN_NAME);
+			policyRegistered = false;
+		}
+	}
+	
+	/**
+	 * Contributes a policy the way a module would, as a bean, since that is how
+	 * {@code Context.getRegisteredComponents} finds one. Registered per test rather than declared, for
+	 * the reason {@link MaskingTestRule} is.
+	 */
+	private void registerPolicy(MaskedWritePolicy policy) {
+		((ConfigurableApplicationContext) applicationContext).getBeanFactory().registerSingleton(POLICY_BEAN_NAME, policy);
+		policyRegistered = true;
 	}
 	
 	@Test
@@ -174,7 +202,12 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
 		
 		assertThat(FhirMaskingUtils.containsMask(read), is(true));
-		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounterUuid, read));
+		ForbiddenOperationException refused = assertThrows(ForbiddenOperationException.class,
+		    () -> encounterService.update(encounterUuid, read));
+		
+		// names the field, so a client is told what it may not write rather than that the resource is
+		// off limits for reasons it cannot see
+		assertThat(refused.getMessage().contains("location"), is(true));
 		
 		locationRule.deniedUuid = null;
 		Context.flushSession();
@@ -188,6 +221,53 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		org.hl7.fhir.r4.model.Encounter unmasked = encounterService.get(encounterUuid);
 		assertThat(FhirMaskingUtils.containsMask(unmasked), is(false));
 		assertThat(encounterService.update(encounterUuid, unmasked), is(notNullValue()));
+	}
+	
+	/**
+	 * The per-field exception: an implementation can keep one named association editable while every
+	 * other withheld one still refuses the write.
+	 */
+	@Test
+	public void update_shouldKeepAWithheldFieldAPolicyAllowsRatherThanRefuseTheWrite() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		String encounterUuid = encounter.getUuid();
+		String locationUuid = encounter.getLocation().getUuid();
+		
+		locationRule.deniedUuid = locationUuid;
+		registerPolicy((record, property) -> "location".equals(property));
+		
+		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
+		assertThat(FhirMaskingUtils.isMasked(read.getLocationFirstRep().getLocation()), is(true));
+		
+		assertThat(encounterService.update(encounterUuid, read), is(notNullValue()));
+		
+		Context.flushSession();
+		Context.clearSession();
+		
+		// kept, not cleared - which is the whole point of allowing the field
+		assertThat(Context.getEncounterService().getEncounterByUuid(encounterUuid).getLocation().getUuid(),
+		    equalTo(locationUuid));
+		
+		// and still withheld on the way out: allowing a field says "leave it alone", never "show it"
+		assertThat(FhirMaskingUtils.isMasked(encounterService.get(encounterUuid).getLocationFirstRep().getLocation()),
+		    is(true));
+	}
+	
+	@Test
+	public void update_shouldStillRefuseWhenThePolicyAllowsSomeOtherField() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		String encounterUuid = encounter.getUuid();
+		
+		locationRule.deniedUuid = encounter.getLocation().getUuid();
+		// a policy naming a different property must not wave this one through, which is what a per-type
+		// exception would have done
+		registerPolicy((record, property) -> "form".equals(property));
+		
+		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
+		
+		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounterUuid, read));
 	}
 	
 	@Test

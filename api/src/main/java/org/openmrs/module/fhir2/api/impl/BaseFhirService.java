@@ -14,7 +14,12 @@ import static lombok.AccessLevel.PROTECTED;
 import javax.annotation.Nonnull;
 
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import ca.uhn.fhir.context.FhirContext;
@@ -29,6 +34,7 @@ import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
 import com.google.common.reflect.TypeToken;
 import lombok.Getter;
 import lombok.Setter;
+import org.apache.commons.beanutils.PropertyUtils;
 import org.hl7.fhir.instance.model.api.IAnyResource;
 import org.hl7.fhir.r4.model.Base;
 import org.openmrs.Auditable;
@@ -40,14 +46,16 @@ import org.openmrs.api.ValidationException;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirService;
-import org.openmrs.module.fhir2.api.MaskedWriteHandler;
+import org.openmrs.module.fhir2.api.MaskedWritePolicy;
 import org.openmrs.module.fhir2.api.dao.FhirDao;
 import org.openmrs.module.fhir2.api.translators.OpenmrsFhirTranslator;
 import org.openmrs.module.fhir2.api.translators.UpdatableOpenmrsTranslator;
 import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils.MaskKind;
 import org.openmrs.module.fhir2.api.util.FhirUtils;
 import org.openmrs.module.fhir2.api.util.JsonPatchUtils;
 import org.openmrs.module.fhir2.api.util.XmlPatchUtils;
+import org.openmrs.security.Authorize;
 import org.openmrs.validator.ValidateUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -237,16 +245,15 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	 * signature, and a second one called from {@code update} would silently stop their overrides from
 	 * running.
 	 * <p>
-	 * An override that wants {@link MaskedWriteHandler} support has to call
-	 * {@link #captureMaskedContent(OpenmrsObject)} and
-	 * {@link #restoreMaskedContent(OpenmrsObject, Object)} itself, around its own translation. One that
-	 * does not still gets the refusal, which is applied in {@code update} and {@code patch} before this
-	 * is ever reached.
+	 * An override that wants {@link MaskedWritePolicy} support has to call
+	 * {@link #captureMaskedFields(OpenmrsObject)} and {@link #restoreMaskedFields(OpenmrsObject, Map)}
+	 * itself, around its own translation. One that does not still gets the refusal, which is applied in
+	 * {@code update} and {@code patch} before this is ever reached.
 	 */
 	protected T applyUpdate(U existingObject, T updatedResource) {
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
 		
-		Object preserved = captureMaskedContent(existingObject);
+		Map<String, Object> preserved = captureMaskedFields(existingObject);
 		
 		U updatedObject;
 		if (translator instanceof UpdatableOpenmrsTranslator && existingObject != null) {
@@ -256,7 +263,7 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			updatedObject = translator.toOpenmrsType(updatedResource);
 		}
 		
-		restoreMaskedContent(updatedObject, preserved);
+		restoreMaskedFields(updatedObject, preserved);
 		
 		validateObject(updatedObject);
 		
@@ -264,37 +271,62 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	}
 	
 	/**
-	 * Snapshot of what this user was not shown, taken before translation because an
-	 * {@link UpdatableOpenmrsTranslator} merges onto the stored object in place and the old values are
-	 * gone from it afterwards.
+	 * The stored values of the withheld associations a {@link MaskedWritePolicy} allows to be kept,
+	 * read before translation because an {@link UpdatableOpenmrsTranslator} merges onto the stored
+	 * object in place and the old values are gone from it afterwards.
 	 * <p>
-	 * Called whenever a handler is registered for the type, not only when something is withheld, so a
-	 * handler has to answer null when this user was shown everything - it is cheaper for the handler to
-	 * decide that than for this to translate the record a second time to find out.
+	 * Empty on the ordinary path: nothing is read unless {@link Authorize#hasRules()} and the record's
+	 * own representation turn out to withhold a whole element.
 	 *
-	 * @return the snapshot, or null when no handler claims the type or there was nothing to keep
+	 * @return property name to stored value, empty when there is nothing to keep
 	 */
-	protected Object captureMaskedContent(U existingObject) {
-		if (existingObject == null) {
-			return null;
+	protected Map<String, Object> captureMaskedFields(U existingObject) {
+		if (existingObject == null || !FhirMaskingUtils.rulesCanApply() || FhirMaskingUtils
+		        .maskKind((Base) getTranslator().toFhirResource(existingObject)) != MaskKind.WITHHELD_ELEMENT) {
+			return Collections.emptyMap();
 		}
 		
-		MaskedWriteHandler<U> handler = maskedWriteHandler(existingObject);
-		return handler == null ? null : handler.capture(existingObject);
+		Map<String, Object> preserved = new LinkedHashMap<>();
+		FhirMaskingUtils.refusedFields(existingObject).getFields().forEach((property, value) -> {
+			if (preservesField(existingObject, property)) {
+				preserved.put(property, value);
+			}
+		});
+		
+		return preserved;
 	}
 	
 	/**
-	 * Puts back whatever {@link #captureMaskedContent} took, after translation and before validation.
+	 * Puts the stored values back, after translation and before validation, so a write neither clears a
+	 * withheld association nor reports it: the response is translated afterwards like any other, which
+	 * withholds it again.
 	 */
-	protected void restoreMaskedContent(U object, Object captured) {
-		if (captured == null || object == null) {
+	protected void restoreMaskedFields(U object, Map<String, Object> preserved) {
+		if (object == null || preserved == null || preserved.isEmpty()) {
 			return;
 		}
 		
-		MaskedWriteHandler<U> handler = maskedWriteHandler(object);
-		if (handler != null) {
-			handler.restore(object, captured);
+		preserved.forEach((property, value) -> {
+			try {
+				PropertyUtils.setProperty(object, property, value);
+			} catch (Exception e) {
+				// a policy allowed this field, so failing to put it back would clear it after all - the one
+				// outcome the refusal exists to prevent
+				throw new UnprocessableEntityException("Could not keep the withheld " + property + " of "
+				        + resourceClass.getSimpleName() + " while updating it", e);
+			}
+		});
+	}
+	
+	/** Whether any registered policy allows this withheld association to be kept. */
+	protected boolean preservesField(U record, String property) {
+		for (MaskedWritePolicy policy : Context.getRegisteredComponents(MaskedWritePolicy.class)) {
+			if (policy.preservesField(record, property)) {
+				return true;
+			}
 		}
+		
+		return false;
 	}
 	
 	/**
@@ -397,7 +429,9 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	 * {@link ForbiddenOperationException} rather than the 404 a refused record itself gets: this user
 	 * has already been shown this resource, so there is nothing left to conceal by pretending it is
 	 * absent, and a reader needs to be able to tell "you may not write this" from "there is no such
-	 * record".
+	 * record". A withheld <em>display</em> does not refuse anything. The element it sits on still holds
+	 * its own value, so the inbound translator resolves it to the record it always did and nothing is
+	 * lost - which is why the kind of withholding is distinguished rather than merely detected.
 	 *
 	 * @param existingObject the stored record, may be null when there is none
 	 * @param uuid the uuid the caller asked for, for the message
@@ -409,35 +443,31 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			return;
 		}
 		
-		if (!FhirMaskingUtils.containsMask((Base) getTranslator().toFhirResource(existingObject))) {
+		if (FhirMaskingUtils.maskKind((Base) getTranslator().toFhirResource(existingObject)) != MaskKind.WITHHELD_ELEMENT) {
 			return;
 		}
 		
-		if (maskedWriteHandler(existingObject) == null) {
+		FhirMaskingUtils.RefusedFields refused = FhirMaskingUtils.refusedFields(existingObject);
+		
+		if (refused.isEmpty()) {
+			// Something in the representation is withheld, but no association on this record accounts for
+			// it - a refused record further away than this scan reaches, a provider behind an encounter's
+			// participant among them. There is no field to offer a policy and no value to put back, so the
+			// write is refused: this is the case where guessing has a data-loss failure mode.
 			throw new ForbiddenOperationException("Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid
 			        + " cannot be updated, because part of it is withheld from the current user and writing it back "
 			        + "would clear what was withheld");
 		}
-	}
-	
-	/**
-	 * The handler an implementation registered for this record's type, or null when there is none and a
-	 * write to a partly withheld record is therefore refused.
-	 */
-	@SuppressWarnings("unchecked")
-	protected MaskedWriteHandler<U> maskedWriteHandler(U object) {
-		// nothing can have been withheld from nobody, and the bean lookup below needs a service context
-		if (!FhirMaskingUtils.rulesCanApply()) {
-			return null;
-		}
 		
-		for (MaskedWriteHandler<?> handler : Context.getRegisteredComponents(MaskedWriteHandler.class)) {
-			if (handler.getTargetType().isInstance(object)) {
-				return (MaskedWriteHandler<U>) handler;
-			}
-		}
+		Set<String> blocking = new LinkedHashSet<>(refused.getUnaddressable());
+		refused.getFields().keySet().stream().filter(property -> !preservesField(existingObject, property))
+		        .forEach(blocking::add);
 		
-		return null;
+		if (!blocking.isEmpty()) {
+			throw new ForbiddenOperationException("Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid
+			        + " cannot be updated, because " + String.join(", ", blocking)
+			        + " is withheld from the current user and writing it back would clear it");
+		}
 	}
 	
 	protected ResourceNotFoundException resourceNotFound(String uuid) {

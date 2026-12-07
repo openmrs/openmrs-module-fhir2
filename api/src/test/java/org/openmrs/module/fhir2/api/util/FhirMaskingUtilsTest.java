@@ -20,6 +20,7 @@ import org.hl7.fhir.r4.model.Reference;
 import org.junit.jupiter.api.Test;
 import org.openmrs.Patient;
 import org.openmrs.module.fhir2.FhirConstants;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils.MaskKind;
 
 /**
  * Deliberately not context sensitive. Everything here has to hold with no session and no published
@@ -97,6 +98,44 @@ public class FhirMaskingUtilsTest {
 	@Test
 	public void containsMask_shouldReturnFalseForNull() {
 		assertThat(FhirMaskingUtils.containsMask(null), is(false));
+	}
+	
+	@Test
+	public void maskKind_shouldTellAWithheldDisplayApartFromAWithheldElement() {
+		org.hl7.fhir.r4.model.Encounter encounter = new org.hl7.fhir.r4.model.Encounter();
+		
+		assertThat(FhirMaskingUtils.maskKind(encounter), is(MaskKind.NONE));
+		
+		// a withheld display loses nothing on a write: the reference still carries its uuid, so the
+		// inbound translator resolves it to the record it always did
+		Reference performer = new Reference("Practitioner/61b38324-e2fd-4feb-95b7-9e9a2a4400df");
+		encounter.addParticipant().setIndividual(FhirMaskingUtils.maskDisplay(performer));
+		
+		assertThat(FhirMaskingUtils.maskKind(encounter), is(MaskKind.DISPLAY_ONLY));
+		
+		// a withheld element holds no uuid at all, so writing it back clears what it stood for
+		encounter.addLocation().setLocation(FhirMaskingUtils.maskedReference());
+		
+		assertThat(FhirMaskingUtils.maskKind(encounter), is(MaskKind.WITHHELD_ELEMENT));
+	}
+	
+	@Test
+	public void maskKind_shouldReportAWithheldElementWhateverOrderItIsFoundIn() {
+		// the walk must not settle for the first thing it sees: a display earlier in the tree than a
+		// withheld element would otherwise decide the answer, and the write would go through
+		org.hl7.fhir.r4.model.Encounter withheldFirst = new org.hl7.fhir.r4.model.Encounter();
+		withheldFirst.addLocation().setLocation(FhirMaskingUtils.maskedReference());
+		withheldFirst.addParticipant().setIndividual(
+		    FhirMaskingUtils.maskDisplay(new Reference("Practitioner/61b38324-e2fd-4feb-95b7-9e9a2a4400df")));
+		
+		assertThat(FhirMaskingUtils.maskKind(withheldFirst), is(MaskKind.WITHHELD_ELEMENT));
+		
+		org.hl7.fhir.r4.model.Encounter displayFirst = new org.hl7.fhir.r4.model.Encounter();
+		displayFirst.addParticipant().setIndividual(
+		    FhirMaskingUtils.maskDisplay(new Reference("Practitioner/61b38324-e2fd-4feb-95b7-9e9a2a4400df")));
+		displayFirst.addLocation().setLocation(FhirMaskingUtils.maskedReference());
+		
+		assertThat(FhirMaskingUtils.maskKind(displayFirst), is(MaskKind.WITHHELD_ELEMENT));
 	}
 	
 	@Test
