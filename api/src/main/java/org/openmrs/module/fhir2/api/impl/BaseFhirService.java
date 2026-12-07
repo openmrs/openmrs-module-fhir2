@@ -88,11 +88,7 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			        "Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid + " is gone/deleted");
 		}
 		
-		// the same 404 a uuid nobody has would get: a distinct status, or a different message, would tell
-		// the caller that the record exists and that something refused it
-		if (FhirMaskingUtils.isRefused(openmrsObj)) {
-			throw resourceNotFound(uuid);
-		}
+		requireNotRefused(openmrsObj, uuid);
 		
 		return getTranslator().toFhirResource(openmrsObj);
 	}
@@ -154,6 +150,10 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		
 		U existingObject = getDao().get(uuid);
 		
+		// Ahead of the create-if-not-exists branch below, so a refused record is never mistaken for an
+		// absent one: writing to it would blank a record the user is not allowed to see the contents of.
+		requireNotRefused(existingObject, uuid);
+		
 		if (existingObject == null) {
 			if (!handlesOpenmrsMetadata || !createIfNotExists) {
 				throw resourceNotFound(uuid);
@@ -181,6 +181,8 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			throw resourceNotFound(uuid);
 		}
 		
+		requireNotRefused(existingObject, uuid);
+		
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
 		
 		T existingFhirObject = translator.toFhirResource(existingObject);
@@ -207,6 +209,12 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		if (uuid == null) {
 			throw new InvalidRequestException("Uuid cannot be null.");
 		}
+		
+		// Read first, only to ask the rules. getDao().delete(uuid) returns what it voided, which is too
+		// late to refuse: by then the record is already gone. The cost is one extra select per delete, and
+		// there is no way to skip it when no rule is registered, because whether a rule exists is not a
+		// question a module can ask - see FhirMaskingUtils.
+		requireNotRefused(getDao().get(uuid), uuid);
 		
 		U openmrsObj = getDao().delete(uuid);
 		
@@ -290,6 +298,29 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	protected Boolean isJsonMergePatch(RequestDetails requestDetails) {
 		String contentType = requestDetails.getHeader(Constants.HEADER_CONTENT_TYPE);
 		return contentType != null && contentType.equalsIgnoreCase("application/merge-patch+json");
+	}
+	
+	/**
+	 * Refuses the operation when a {@link org.openmrs.security.DomainObjectAuthorizationRule} refuses
+	 * {@code object}, whether it is being read or written.
+	 * <p>
+	 * A write is guarded as well as a read because the alternative is worse than disclosure: a user who
+	 * cannot be shown a record could otherwise overwrite or void it, blanking contents they were never
+	 * allowed to see. Nothing here tries to decide whether a rule that withholds a record also means to
+	 * forbid writing to it - a rule says only that this user may not have this record, and the safe
+	 * reading of that for a write is the same refusal.
+	 * <p>
+	 * Reports the same {@link ResourceNotFoundException} a uuid nobody has would get. A distinct status
+	 * or a different message would confirm that the record exists, which is most of what masking it was
+	 * for.
+	 *
+	 * @param object the record the operation is about, may be null when there is none
+	 * @param uuid the uuid the caller asked for, for the message
+	 */
+	protected void requireNotRefused(U object, String uuid) {
+		if (object != null && FhirMaskingUtils.isRefused(object)) {
+			throw resourceNotFound(uuid);
+		}
 	}
 	
 	protected ResourceNotFoundException resourceNotFound(String uuid) {
