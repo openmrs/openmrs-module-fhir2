@@ -21,6 +21,7 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.api.Constants;
 import ca.uhn.fhir.rest.api.PatchTypeEnum;
 import ca.uhn.fhir.rest.api.server.RequestDetails;
+import ca.uhn.fhir.rest.server.exceptions.ForbiddenOperationException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceGoneException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
@@ -29,14 +30,17 @@ import com.google.common.reflect.TypeToken;
 import lombok.Getter;
 import lombok.Setter;
 import org.hl7.fhir.instance.model.api.IAnyResource;
+import org.hl7.fhir.r4.model.Base;
 import org.openmrs.Auditable;
 import org.openmrs.OpenmrsMetadata;
 import org.openmrs.OpenmrsObject;
 import org.openmrs.Retireable;
 import org.openmrs.Voidable;
 import org.openmrs.api.ValidationException;
+import org.openmrs.api.context.Context;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirService;
+import org.openmrs.module.fhir2.api.MaskedWriteHandler;
 import org.openmrs.module.fhir2.api.dao.FhirDao;
 import org.openmrs.module.fhir2.api.translators.OpenmrsFhirTranslator;
 import org.openmrs.module.fhir2.api.translators.UpdatableOpenmrsTranslator;
@@ -154,6 +158,8 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		// absent one: writing to it would blank a record the user is not allowed to see the contents of.
 		requireNotRefused(existingObject, uuid);
 		
+		requireWritableWithMaskedContent(existingObject, uuid);
+		
 		if (existingObject == null) {
 			if (!handlesOpenmrsMetadata || !createIfNotExists) {
 				throw resourceNotFound(uuid);
@@ -182,6 +188,8 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		}
 		
 		requireNotRefused(existingObject, uuid);
+		
+		requireWritableWithMaskedContent(existingObject, uuid);
 		
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
 		
@@ -223,8 +231,22 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		}
 	}
 	
+	/**
+	 * Deliberately still the only {@code applyUpdate}, with no overload taking the preserved snapshot:
+	 * {@code FhirObservationServiceImpl} and {@code FhirImmunizationServiceImpl} override this
+	 * signature, and a second one called from {@code update} would silently stop their overrides from
+	 * running.
+	 * <p>
+	 * An override that wants {@link MaskedWriteHandler} support has to call
+	 * {@link #captureMaskedContent(OpenmrsObject)} and
+	 * {@link #restoreMaskedContent(OpenmrsObject, Object)} itself, around its own translation. One that
+	 * does not still gets the refusal, which is applied in {@code update} and {@code patch} before this
+	 * is ever reached.
+	 */
 	protected T applyUpdate(U existingObject, T updatedResource) {
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
+		
+		Object preserved = captureMaskedContent(existingObject);
 		
 		U updatedObject;
 		if (translator instanceof UpdatableOpenmrsTranslator && existingObject != null) {
@@ -234,9 +256,45 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			updatedObject = translator.toOpenmrsType(updatedResource);
 		}
 		
+		restoreMaskedContent(updatedObject, preserved);
+		
 		validateObject(updatedObject);
 		
 		return translator.toFhirResource(getDao().createOrUpdate(updatedObject));
+	}
+	
+	/**
+	 * Snapshot of what this user was not shown, taken before translation because an
+	 * {@link UpdatableOpenmrsTranslator} merges onto the stored object in place and the old values are
+	 * gone from it afterwards.
+	 * <p>
+	 * Called whenever a handler is registered for the type, not only when something is withheld, so a
+	 * handler has to answer null when this user was shown everything - it is cheaper for the handler to
+	 * decide that than for this to translate the record a second time to find out.
+	 *
+	 * @return the snapshot, or null when no handler claims the type or there was nothing to keep
+	 */
+	protected Object captureMaskedContent(U existingObject) {
+		if (existingObject == null) {
+			return null;
+		}
+		
+		MaskedWriteHandler<U> handler = maskedWriteHandler(existingObject);
+		return handler == null ? null : handler.capture(existingObject);
+	}
+	
+	/**
+	 * Puts back whatever {@link #captureMaskedContent} took, after translation and before validation.
+	 */
+	protected void restoreMaskedContent(U object, Object captured) {
+		if (captured == null || object == null) {
+			return;
+		}
+		
+		MaskedWriteHandler<U> handler = maskedWriteHandler(object);
+		if (handler != null) {
+			handler.restore(object, captured);
+		}
 	}
 	
 	/**
@@ -321,6 +379,65 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		if (object != null && FhirMaskingUtils.isRefused(object)) {
 			throw resourceNotFound(uuid);
 		}
+	}
+	
+	/**
+	 * Refuses a write to a record this user was shown with something withheld, unless a
+	 * {@link MaskedWriteHandler} claims the type and can keep what was withheld.
+	 * <p>
+	 * The client is not at fault: it read the resource, changed a field and sent it back, mask and all.
+	 * But a mask holds no uuid, so every inbound reference translator resolves it to null and the write
+	 * would clear the association it stood for - loudly where the column is not nullable, silently
+	 * where it is, which is the common case and the dangerous one.
+	 * <p>
+	 * Decided from the server's own translation of the stored record, never from the payload. A client
+	 * that strips the extension would otherwise be told there is nothing hidden, and the write would go
+	 * through exactly as before.
+	 * <p>
+	 * {@link ForbiddenOperationException} rather than the 404 a refused record itself gets: this user
+	 * has already been shown this resource, so there is nothing left to conceal by pretending it is
+	 * absent, and a reader needs to be able to tell "you may not write this" from "there is no such
+	 * record".
+	 *
+	 * @param existingObject the stored record, may be null when there is none
+	 * @param uuid the uuid the caller asked for, for the message
+	 */
+	protected void requireWritableWithMaskedContent(U existingObject, String uuid) {
+		// also what keeps the translation below off the path of a write with nobody to judge by, which is
+		// every write in a unit test of this module or of one depending on it
+		if (existingObject == null || !FhirMaskingUtils.rulesCanApply()) {
+			return;
+		}
+		
+		if (!FhirMaskingUtils.containsMask((Base) getTranslator().toFhirResource(existingObject))) {
+			return;
+		}
+		
+		if (maskedWriteHandler(existingObject) == null) {
+			throw new ForbiddenOperationException("Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid
+			        + " cannot be updated, because part of it is withheld from the current user and writing it back "
+			        + "would clear what was withheld");
+		}
+	}
+	
+	/**
+	 * The handler an implementation registered for this record's type, or null when there is none and a
+	 * write to a partly withheld record is therefore refused.
+	 */
+	@SuppressWarnings("unchecked")
+	protected MaskedWriteHandler<U> maskedWriteHandler(U object) {
+		// nothing can have been withheld from nobody, and the bean lookup below needs a service context
+		if (!FhirMaskingUtils.rulesCanApply()) {
+			return null;
+		}
+		
+		for (MaskedWriteHandler<?> handler : Context.getRegisteredComponents(MaskedWriteHandler.class)) {
+			if (handler.getTargetType().isInstance(object)) {
+				return (MaskedWriteHandler<U>) handler;
+			}
+		}
+		
+		return null;
 	}
 	
 	protected ResourceNotFoundException resourceNotFound(String uuid) {

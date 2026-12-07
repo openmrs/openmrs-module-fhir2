@@ -22,6 +22,7 @@ import java.util.List;
 import ca.uhn.fhir.rest.api.server.IBundleProvider;
 import ca.uhn.fhir.rest.param.TokenAndListParam;
 import ca.uhn.fhir.rest.param.TokenParam;
+import ca.uhn.fhir.rest.server.exceptions.ForbiddenOperationException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.CodeableConcept;
@@ -30,11 +31,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openmrs.Concept;
+import org.openmrs.Encounter;
+import org.openmrs.Location;
 import org.openmrs.Person;
 import org.openmrs.Provider;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.fhir2.BaseFhirContextSensitiveTest;
 import org.openmrs.module.fhir2.FhirConstants;
+import org.openmrs.module.fhir2.api.FhirEncounterService;
 import org.openmrs.module.fhir2.api.FhirPatientService;
 import org.openmrs.module.fhir2.api.dao.FhirPatientDao;
 import org.openmrs.module.fhir2.api.search.SearchQuery;
@@ -68,6 +72,9 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	private FhirPatientService patientService;
 	
 	@Autowired
+	private FhirEncounterService encounterService;
+	
+	@Autowired
 	private ConceptTranslator conceptTranslator;
 	
 	@Autowired
@@ -88,19 +95,22 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	
 	private MaskingTestRule conceptRule;
 	
+	private MaskingTestRule locationRule;
+	
 	@BeforeEach
 	public void registerRules() {
 		patientRule = new MaskingTestRule(org.openmrs.Patient.class, null);
 		personRule = new MaskingTestRule(Person.class, null);
 		conceptRule = new MaskingTestRule(Concept.class, null);
-		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule);
+		locationRule = new MaskingTestRule(Location.class, null);
+		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule);
 	}
 	
 	@AfterEach
 	public void unregisterRules() {
 		// the evaluator is a singleton of the context the whole suite shares, so a rule left behind is a
 		// rule every later test in the JVM has
-		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule);
+		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule);
 	}
 	
 	@Test
@@ -144,6 +154,40 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		patientService.delete(PATIENT_UUID);
 		
 		assertThat(Context.getPatientService().getPatientByUuid(PATIENT_UUID).getVoided(), is(true));
+	}
+	
+	/**
+	 * The round trip that would otherwise destroy what was hidden. A client reads a resource whose
+	 * location it may not see, changes nothing, and writes it back; the mask it echoes carries no uuid,
+	 * so the inbound translator resolves it to null and {@code encounter_location_id} is nullable,
+	 * which means nothing downstream would have objected.
+	 */
+	@Test
+	public void update_shouldRefuseToWriteBackAResourceWhoseReferenceIsHiddenRatherThanClearIt() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		String encounterUuid = encounter.getUuid();
+		String locationUuid = encounter.getLocation().getUuid();
+		
+		locationRule.deniedUuid = locationUuid;
+		
+		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
+		
+		assertThat(FhirMaskingUtils.containsMask(read), is(true));
+		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounterUuid, read));
+		
+		locationRule.deniedUuid = null;
+		Context.flushSession();
+		Context.clearSession();
+		
+		// the location is still there, which is the whole point: refusing the write is what keeps it
+		assertThat(Context.getEncounterService().getEncounterByUuid(encounterUuid).getLocation().getUuid(),
+		    equalTo(locationUuid));
+		
+		// and with nothing hidden the same write goes through as it always did
+		org.hl7.fhir.r4.model.Encounter unmasked = encounterService.get(encounterUuid);
+		assertThat(FhirMaskingUtils.containsMask(unmasked), is(false));
+		assertThat(encounterService.update(encounterUuid, unmasked), is(notNullValue()));
 	}
 	
 	@Test
