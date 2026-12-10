@@ -42,6 +42,7 @@ import org.openmrs.module.fhir2.api.translators.PersonAddressTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonNameTranslator;
 import org.openmrs.module.fhir2.api.translators.PractitionerTranslator;
 import org.openmrs.module.fhir2.api.translators.TelecomTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -136,16 +137,25 @@ public class PractitionerTranslatorProviderImpl implements PractitionerTranslato
 		practitioner.setTelecom(getProviderContactDetails(provider));
 		
 		if (provider.getPerson() != null) {
-			practitioner.setBirthDateElement(birthDateTranslator.toFhirResource(provider.getPerson()));
-			
-			practitioner.setGender(genderTranslator.toFhirResource(provider.getPerson().getGender()));
-			
-			for (PersonName name : provider.getPerson().getNames()) {
-				practitioner.addName(nameTranslator.toFhirResource(name));
-			}
-			
-			for (PersonAddress address : provider.getPerson().getAddresses()) {
-				practitioner.addAddress(addressTranslator.toFhirResource(address));
+			// The person is a record of its own, which a rule can refuse while allowing the provider that
+			// points at it - and everything below is read off that person, not off the provider. Marked
+			// withheld where there is an element to carry the reason; the repeating ones are simply absent,
+			// since an empty name would have nothing to hang it on.
+			if (FhirMaskingUtils.isRefused(provider.getPerson())) {
+				FhirMaskingUtils.maskValue(practitioner.getBirthDateElement());
+				FhirMaskingUtils.maskValue(practitioner.getGenderElement());
+			} else {
+				practitioner.setBirthDateElement(birthDateTranslator.toFhirResource(provider.getPerson()));
+				
+				practitioner.setGender(genderTranslator.toFhirResource(provider.getPerson().getGender()));
+				
+				for (PersonName name : provider.getPerson().getNames()) {
+					practitioner.addName(nameTranslator.toFhirResource(name));
+				}
+				
+				for (PersonAddress address : provider.getPerson().getAddresses()) {
+					practitioner.addAddress(addressTranslator.toFhirResource(address));
+				}
 			}
 		}
 		

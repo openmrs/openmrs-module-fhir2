@@ -13,11 +13,15 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.iterableWithSize;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import ca.uhn.fhir.rest.api.server.IBundleProvider;
 import ca.uhn.fhir.rest.param.TokenAndListParam;
@@ -40,7 +44,7 @@ import org.openmrs.module.fhir2.BaseFhirContextSensitiveTest;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirEncounterService;
 import org.openmrs.module.fhir2.api.FhirPatientService;
-import org.openmrs.module.fhir2.api.MaskedWritePolicy;
+import org.openmrs.module.fhir2.api.FhirPractitionerService;
 import org.openmrs.module.fhir2.api.dao.FhirPatientDao;
 import org.openmrs.module.fhir2.api.search.SearchQuery;
 import org.openmrs.module.fhir2.api.search.SearchQueryInclude;
@@ -52,8 +56,6 @@ import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.security.AuthorizationRules;
 import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
-import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * What a {@link org.openmrs.security.DomainObjectAuthorizationRule} does to a FHIR read, and to a
@@ -78,6 +80,9 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	private FhirEncounterService encounterService;
 	
 	@Autowired
+	private FhirPractitionerService practitionerService;
+	
+	@Autowired
 	private ConceptTranslator conceptTranslator;
 	
 	@Autowired
@@ -100,9 +105,7 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	
 	private MaskingTestRule locationRule;
 	
-	private static final String POLICY_BEAN_NAME = "fhirMaskingContextSensitiveTestPolicy";
-	
-	private boolean policyRegistered;
+	private MaskingTestRule providerRule;
 	
 	@BeforeEach
 	public void registerRules() {
@@ -110,35 +113,15 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		personRule = new MaskingTestRule(Person.class, null);
 		conceptRule = new MaskingTestRule(Concept.class, null);
 		locationRule = new MaskingTestRule(Location.class, null);
-		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule);
+		providerRule = new MaskingTestRule(Provider.class, null);
+		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule);
 	}
 	
 	@AfterEach
 	public void unregisterRules() {
 		// the evaluator is a singleton of the context the whole suite shares, so a rule left behind is a
 		// rule every later test in the JVM has
-		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule);
-	}
-	
-	@AfterEach
-	public void unregisterPolicy() {
-		// same hazard as a rule, and worse: a policy left behind would let a later test's write keep a
-		// withheld field without anything in that test saying so
-		if (policyRegistered) {
-			((DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext).getBeanFactory())
-			        .destroySingleton(POLICY_BEAN_NAME);
-			policyRegistered = false;
-		}
-	}
-	
-	/**
-	 * Contributes a policy the way a module would, as a bean, since that is how
-	 * {@code Context.getRegisteredComponents} finds one. Registered per test rather than declared, for
-	 * the reason {@link MaskingTestRule} is.
-	 */
-	private void registerPolicy(MaskedWritePolicy policy) {
-		((ConfigurableApplicationContext) applicationContext).getBeanFactory().registerSingleton(POLICY_BEAN_NAME, policy);
-		policyRegistered = true;
+		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule);
 	}
 	
 	@Test
@@ -202,12 +185,7 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
 		
 		assertThat(FhirMaskingUtils.containsMask(read), is(true));
-		ForbiddenOperationException refused = assertThrows(ForbiddenOperationException.class,
-		    () -> encounterService.update(encounterUuid, read));
-		
-		// names the field, so a client is told what it may not write rather than that the resource is
-		// off limits for reasons it cannot see
-		assertThat(refused.getMessage().contains("location"), is(true));
+		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounterUuid, read));
 		
 		locationRule.deniedUuid = null;
 		Context.flushSession();
@@ -224,50 +202,102 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	}
 	
 	/**
-	 * The per-field exception: an implementation can keep one named association editable while every
-	 * other withheld one still refuses the write.
+	 * The {@code _include} path, which reads by a collection of uuids rather than one. A refused record
+	 * is left out of the included set instead of refusing the whole request: the entries the caller
+	 * asked for are still theirs to read.
 	 */
 	@Test
-	public void update_shouldKeepAWithheldFieldAPolicyAllowsRatherThanRefuseTheWrite() {
-		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
-		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
-		String encounterUuid = encounter.getUuid();
-		String locationUuid = encounter.getLocation().getUuid();
+	public void get_shouldLeaveARefusedRecordOutOfAnInclude() {
+		List<String> uuids = Context.getPatientService().getAllPatients().stream().map(org.openmrs.Patient::getUuid)
+		        .filter(uuid -> !PATIENT_UUID.equals(uuid)).limit(1).collect(Collectors.toList());
+		assertThat(uuids, is(not(org.hamcrest.Matchers.empty())));
 		
-		locationRule.deniedUuid = locationUuid;
-		registerPolicy((record, property) -> "location".equals(property));
+		List<String> both = new ArrayList<>(uuids);
+		both.add(PATIENT_UUID);
 		
-		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
-		assertThat(FhirMaskingUtils.isMasked(read.getLocationFirstRep().getLocation()), is(true));
+		patientRule.deniedUuid = PATIENT_UUID;
 		
-		assertThat(encounterService.update(encounterUuid, read), is(notNullValue()));
+		List<org.hl7.fhir.r4.model.Patient> included = patientService.get(both);
 		
-		Context.flushSession();
-		Context.clearSession();
+		assertThat(included, is(iterableWithSize(1)));
+		assertThat(included.get(0).getIdElement().getIdPart(), equalTo(uuids.get(0)));
 		
-		// kept, not cleared - which is the whole point of allowing the field
-		assertThat(Context.getEncounterService().getEncounterByUuid(encounterUuid).getLocation().getUuid(),
-		    equalTo(locationUuid));
+		patientRule.deniedUuid = null;
 		
-		// and still withheld on the way out: allowing a field says "leave it alone", never "show it"
-		assertThat(FhirMaskingUtils.isMasked(encounterService.get(encounterUuid).getLocationFirstRep().getLocation()),
-		    is(true));
+		assertThat(patientService.get(both), is(iterableWithSize(2)));
 	}
 	
+	/**
+	 * Pins that a withheld reference carries no display. Without the early return in
+	 * {@code createLocationReference} the name would be written onto the mask, which is the one place
+	 * the masking is most easily undone by accident.
+	 */
 	@Test
-	public void update_shouldStillRefuseWhenThePolicyAllowsSomeOtherField() {
-		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
-		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
-		String encounterUuid = encounter.getUuid();
+	public void createLocationReference_shouldWithholdTheNameOfARefusedLocation() {
+		Location location = Context.getLocationService().getAllLocations().get(0);
+		locationRule.deniedUuid = location.getUuid();
 		
-		locationRule.deniedUuid = encounter.getLocation().getUuid();
-		// a policy naming a different property must not wave this one through, which is what a per-type
-		// exception would have done
-		registerPolicy((record, property) -> "form".equals(property));
+		Reference masked = ReferenceHandlingTranslator.createLocationReference(location);
 		
-		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
+		assertThat(FhirMaskingUtils.isMasked(masked), is(true));
+		assertThat(masked.getDisplay(), is(nullValue()));
+		assertThat(masked.getReference(), is(nullValue()));
 		
-		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounterUuid, read));
+		locationRule.deniedUuid = null;
+		
+		assertThat(ReferenceHandlingTranslator.createLocationReference(location).getDisplay(), is(notNullValue()));
+	}
+	
+	/**
+	 * The same for a provider, which also carries an identifier - so this pins that neither the name
+	 * nor the identifier is written onto the mask.
+	 */
+	@Test
+	public void createPractitionerReference_shouldWithholdTheNameAndIdentifierOfARefusedProvider() {
+		Provider provider = Context.getProviderService().getAllProviders().stream()
+		        .filter(candidate -> candidate.getPerson() != null && candidate.getIdentifier() != null).findFirst()
+		        .orElse(null);
+		assertThat(provider, is(notNullValue()));
+		
+		providerRule.deniedUuid = provider.getUuid();
+		
+		Reference masked = ReferenceHandlingTranslator.createPractitionerReference(provider);
+		
+		assertThat(FhirMaskingUtils.isMasked(masked), is(true));
+		assertThat(masked.getDisplay(), is(nullValue()));
+		assertThat(masked.hasIdentifier(), is(false));
+		
+		providerRule.deniedUuid = null;
+		
+		assertThat(ReferenceHandlingTranslator.createPractitionerReference(provider).hasIdentifier(), is(true));
+	}
+	
+	/**
+	 * The ticket's derived-values item on a resource rather than a reference: a practitioner's name,
+	 * gender and birth date all come off its {@code Person}, which a rule can refuse while allowing the
+	 * provider.
+	 */
+	@Test
+	public void get_shouldWithholdWhatAPractitionerReadsOffARefusedPerson() {
+		Provider provider = Context.getProviderService().getAllProviders().stream()
+		        .filter(candidate -> candidate.getPerson() != null && !candidate.getPerson().getNames().isEmpty())
+		        .findFirst().orElse(null);
+		assertThat(provider, is(notNullValue()));
+		
+		personRule.deniedUuid = provider.getPerson().getUuid();
+		
+		org.hl7.fhir.r4.model.Practitioner withheld = practitionerService.get(provider.getUuid());
+		
+		// the provider itself was never refused, so the resource is still served - but nothing read off
+		// the person goes with it
+		assertThat(withheld.getName(), is(org.hamcrest.Matchers.empty()));
+		assertThat(withheld.getAddress(), is(org.hamcrest.Matchers.empty()));
+		assertThat(FhirMaskingUtils.isMasked(withheld.getBirthDateElement()), is(true));
+		assertThat(FhirMaskingUtils.isMasked(withheld.getGenderElement()), is(true));
+		
+		personRule.deniedUuid = null;
+		
+		assertThat(practitionerService.get(provider.getUuid()).getName(), is(not(org.hamcrest.Matchers.empty())));
 	}
 	
 	@Test

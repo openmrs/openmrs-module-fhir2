@@ -9,23 +9,15 @@
  */
 package org.openmrs.module.fhir2.api.util;
 
-import java.beans.PropertyDescriptor;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Set;
 
-import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.beanutils.PropertyUtils;
 import org.hl7.fhir.r4.model.Base;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.DomainResource;
 import org.hl7.fhir.r4.model.Element;
-import org.hl7.fhir.r4.model.PrimitiveType;
 import org.hl7.fhir.r4.model.Property;
 import org.hl7.fhir.r4.model.Reference;
 import org.openmrs.OpenmrsObject;
@@ -44,7 +36,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * {@link Authorize#MASKED_UUID_PREFIX} means a mask reports a substitute uuid that resolves to no
  * record - a reference built from one would be a dangling pointer.
  */
-@Slf4j
 public final class FhirMaskingUtils {
 	
 	private FhirMaskingUtils() {
@@ -136,6 +127,27 @@ public final class FhirMaskingUtils {
 	}
 	
 	/**
+	 * Withholds a single value, leaving whatever holds it otherwise intact.
+	 * <p>
+	 * For a value read off a record other than the one being rendered: a practitioner's birth date and
+	 * gender come from its {@code Person}, so a rule refusing the person has to take those without
+	 * taking the practitioner, which nobody objected to. The same shape as
+	 * {@link #maskDisplay(Reference)}, and the same serialized form - the extension goes on the value's
+	 * own element, which is what a leading underscore is in JSON.
+	 * <p>
+	 * A repeating element has no equivalent: there is no single element to carry the reason, so a name
+	 * or an address read off a refused record is left out instead.
+	 *
+	 * @param element the element whose value must be withheld
+	 */
+	public static void maskValue(Element element) {
+		if (element != null) {
+			element.addExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI,
+			    new CodeType(FhirConstants.DATA_ABSENT_REASON_MASKED));
+		}
+	}
+	
+	/**
 	 * @param element the element to test, may be null
 	 * @return true if {@code element} stands in for a record a rule refused
 	 */
@@ -151,14 +163,13 @@ public final class FhirMaskingUtils {
 		/** Nothing was withheld. */
 		NONE,
 		/**
-		 * Only a display was withheld, on an element that still holds its value. Harmless to write back:
-		 * the reference still carries its uuid, so the inbound translator resolves it to the same record it
-		 * always did.
+		 * Only a reference's display was withheld. Harmless to write back: the reference beside it still
+		 * carries its uuid, so the inbound translator resolves it to the same record it always did.
 		 */
 		DISPLAY_ONLY,
 		/**
-		 * A whole element was withheld - a reference, or a codeable concept - so it holds no uuid. Writing
-		 * that back resolves to null and clears the association it stood for.
+		 * Something was withheld that nothing else carries - a reference, a codeable concept, or a value
+		 * like a lot number. Writing it back resolves to null and clears what it stood for.
 		 */
 		WITHHELD_ELEMENT
 	}
@@ -196,19 +207,27 @@ public final class FhirMaskingUtils {
 			return MaskKind.NONE;
 		}
 		
+		if (isMaskedBase(base)) {
+			return MaskKind.WITHHELD_ELEMENT;
+		}
+		
 		MaskKind worst = MaskKind.NONE;
 		
-		if (isMaskedBase(base)) {
-			// a primitive carrying the marker is a withheld display - the mask sits on the value's own
-			// element, which is what _display is, and whatever holds it still holds its own value
-			if (base instanceof PrimitiveType) {
-				worst = MaskKind.DISPLAY_ONLY;
-			} else {
-				return MaskKind.WITHHELD_ELEMENT;
-			}
+		// A reference's display is the one withheld value a write cannot lose, because the reference
+		// beside it still carries the uuid and the inbound translator reads that. Judged here, where it is
+		// known to be a display, rather than by its type: a withheld value that is the only carrier of its
+		// own field - a practitioner's gender, an immunization's lot number - is a primitive too, and
+		// writing one of those back does clear it.
+		boolean reference = base instanceof Reference;
+		if (reference && isMaskedBase(((Reference) base).getDisplayElement())) {
+			worst = MaskKind.DISPLAY_ONLY;
 		}
 		
 		for (Property child : base.children()) {
+			if (reference && "display".equals(child.getName())) {
+				continue;
+			}
+			
 			for (Base value : child.getValues()) {
 				MaskKind found = maskKind(value, visited);
 				if (found == MaskKind.WITHHELD_ELEMENT) {
@@ -221,99 +240,6 @@ public final class FhirMaskingUtils {
 		}
 		
 		return worst;
-	}
-	
-	/**
-	 * Which of a record's own associations point at something this user may not read.
-	 * <p>
-	 * Named by property rather than by FHIR path on purpose. What a write would clear is an OpenMRS
-	 * association, and a path through the resource only maps back to one inside the translator that
-	 * built it - so a policy that has to name what it allows can only usefully name
-	 * {@code Encounter.location}, not {@code Encounter.location.location}.
-	 * <p>
-	 * Reads every readable property, which initializes lazy associations, so this is for the path where
-	 * something is already known to have been withheld - not for every write.
-	 */
-	public static final class RefusedFields {
-		
-		private final Map<String, Object> fields = new LinkedHashMap<>();
-		
-		private final Set<String> unaddressable = new LinkedHashSet<>();
-		
-		/** Property name to the value found there, which is the real record and not a mask. */
-		public Map<String, Object> getFields() {
-			return Collections.unmodifiableMap(fields);
-		}
-		
-		/**
-		 * Properties holding a collection with something refused inside it, or that could not be read.
-		 * Never preserved: restoring a collection wholesale would discard a change the caller did make to
-		 * it, and restoring one element of it generically is not something this can get right.
-		 */
-		public Set<String> getUnaddressable() {
-			return Collections.unmodifiableSet(unaddressable);
-		}
-		
-		public boolean isEmpty() {
-			return fields.isEmpty() && unaddressable.isEmpty();
-		}
-	}
-	
-	/**
-	 * @param record the stored record a write is about to be applied to
-	 * @return the associations on it that a rule refuses to the current user
-	 */
-	public static RefusedFields refusedFields(OpenmrsObject record) {
-		RefusedFields refused = new RefusedFields();
-		if (record == null || !rulesCanApply()) {
-			return refused;
-		}
-		
-		for (PropertyDescriptor descriptor : PropertyUtils.getPropertyDescriptors(record)) {
-			String name = descriptor.getName();
-			if (descriptor.getReadMethod() == null || "class".equals(name)) {
-				continue;
-			}
-			
-			try {
-				Object value = PropertyUtils.getProperty(record, name);
-				if (value instanceof OpenmrsObject) {
-					if (isRefused(value)) {
-						refused.fields.put(name, value);
-					}
-				} else if (value instanceof Collection && containsRefused((Collection<?>) value)) {
-					refused.unaddressable.add(name);
-				}
-			} catch (Exception e) {
-				// Skipped, not recorded as refused. A getter can throw for reasons that have nothing to do
-				// with the rules - DrugOrder.getDosingInstructionsInstance() throws when no dosing type is
-				// set - and treating those as withheld refuses writes to records with nothing withheld at
-				// all. Nothing is given up: the representation this is called for translated successfully,
-				// so the translator read what it needed, and a write can only clear what the translator set.
-				log.debug("Skipped {} on {} while looking for withheld associations", name,
-				    record.getClass().getSimpleName(), e);
-			}
-		}
-		
-		return refused;
-	}
-	
-	/**
-	 * Whether any element is itself refused.
-	 * <p>
-	 * Only the elements, not what they point at. A refusal one hop further - a hidden provider behind
-	 * an {@code EncounterProvider} - is caught by the caller instead: a whole element comes back
-	 * withheld in the representation while this scan can attribute nothing, and an unattributable
-	 * withholding refuses the write.
-	 */
-	private static boolean containsRefused(Collection<?> collection) {
-		for (Object element : collection) {
-			if (isRefused(element)) {
-				return true;
-			}
-		}
-		
-		return false;
 	}
 	
 	private static boolean isMaskedBase(Base base) {

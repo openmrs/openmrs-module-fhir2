@@ -196,6 +196,11 @@ public final class ReferenceHandlingTranslator {
 		}
 		
 		Reference reference = createReferenceOfType(drugOrder, FhirConstants.MEDICATION_REQUEST);
+		// the identifier is the order number, read off the very record the rule refused, so a masked
+		// reference must not be given one back - it would hand over the identity the mask removed
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
 		
 		if (orderIdentifierTranslator != null) {
 			reference.setIdentifier(orderIdentifierTranslator.toFhirResource(drugOrder));
@@ -215,6 +220,9 @@ public final class ReferenceHandlingTranslator {
 		}
 		
 		Reference reference = createReferenceOfType(order, FhirConstants.SERVICE_REQUEST);
+		if (FhirMaskingUtils.isMasked(reference)) {
+			return reference;
+		}
 		
 		if (orderIdentifierTranslator != null) {
 			reference.setIdentifier(orderIdentifierTranslator.toFhirResource(order));

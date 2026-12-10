@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -21,6 +22,7 @@ import java.util.stream.Collectors;
 
 import ca.uhn.fhir.model.primitive.InstantDt;
 import ca.uhn.fhir.rest.api.server.IBundleProvider;
+import ca.uhn.fhir.rest.server.method.ResponsePage;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.hl7.fhir.instance.model.api.IBaseResource;
@@ -80,10 +82,17 @@ public class SearchQueryBundleProvider<T extends OpenmrsObject & Auditable, U ex
 		this.searchQueryInclude = searchQueryInclude;
 	}
 	
+	/**
+	 * The overload taking a {@link ResponsePage.ResponsePageBuilder}, so the rows this drops are
+	 * reported rather than merely missing. HAPI adds a next link only to a page of exactly
+	 * {@code _count} entries unless it is told how many were left out, so a single refused row on the
+	 * first page would otherwise strand a client on it with the rest of what it may read unreachable.
+	 */
 	@Transactional(readOnly = true)
 	@Override
 	@Nonnull
-	public List<IBaseResource> getResources(int fromIndex, int toIndex) {
+	public List<IBaseResource> getResources(int fromIndex, int toIndex,
+	        @Nonnull ResponsePage.ResponsePageBuilder pageBuilder) {
 		searchParameterMap.setFromIndex(fromIndex);
 		searchParameterMap.setToIndex(toIndex);
 		
@@ -92,8 +101,7 @@ public class SearchQueryBundleProvider<T extends OpenmrsObject & Auditable, U ex
 		// Dropped rather than replaced by a mask, which is what Authorize.maskIfDenied(Collection) would
 		// give. A mask answers every getter with emptiness, so translating one yields a resource with
 		// neither a status nor a code and an id that resolves to nothing - invalid against its own profile,
-		// and a bundle entry a client cannot do anything with. That a row was removed is said once, for the
-		// bundle, by leaving the total unset.
+		// and a bundle entry a client cannot do anything with. How many went is reported to HAPI below.
 		// Unconditional, rather than asked first whether any rule is registered: Authorize already
 		// short-circuits on that, and it is the only place that can answer it - the rules it consults are
 		// held by the evaluator, which a module contributes beans to but a test can also add to directly.
@@ -105,11 +113,18 @@ public class SearchQueryBundleProvider<T extends OpenmrsObject & Auditable, U ex
 		
 		List<U> resources = translator.toFhirResources(permitted);
 		
-		Set<IBaseResource> includedResources = searchQueryInclude.getIncludedResources(resources, this.searchParameterMap);
+		// Not asked at all for an empty page, rather than asked with an empty id list: a revinclude query
+		// built from no ids carries no constraint, so a page whose every row was refused would answer with
+		// every candidate in the database, unpaged. Reachable now that a page can come back empty.
+		Set<IBaseResource> includedResources = resources.isEmpty() ? Collections.emptySet()
+		        : searchQueryInclude.getIncludedResources(resources, this.searchParameterMap);
 		
 		List<IBaseResource> resultList = new ArrayList<>(resources.size() + includedResources.size());
 		resultList.addAll(resources);
 		resultList.addAll(includedResources);
+		
+		pageBuilder.setOmittedResourceCount(searchResults.size() - permitted.size());
+		pageBuilder.setIncludedResourceCount(includedResources.size());
 		
 		return resultList;
 	}
@@ -126,8 +141,11 @@ public class SearchQueryBundleProvider<T extends OpenmrsObject & Auditable, U ex
 	/**
 	 * Null - which HAPI renders as a bundle with no {@code total} - once a rule has refused a row this
 	 * provider served, because the count comes from the query and the query cannot ask the rules.
-	 * Reporting it would state a total counting rows {@link #getResources(int, int)} removed, and
+	 * Reporting it would state a total counting rows
+	 * {@link #getResources(int, int, ResponsePage.ResponsePageBuilder)} removed, and
 	 * {@code Bundle.total} is 0..1, so saying nothing is available where saying something wrong is not.
+	 * Paging itself does not depend on this: the omitted count reported per page is what keeps the next
+	 * link right.
 	 * <p>
 	 * Keyed on a refusal actually seen rather than on rules merely being registered, so an installation
 	 * whose rules refuse nothing keeps its exact count. The cost is order: a caller that reads the
