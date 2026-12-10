@@ -42,6 +42,7 @@ import org.openmrs.module.fhir2.api.dao.FhirDiagnosisDao;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
 import org.springframework.beans.factory.ObjectFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Calendar;
 
 public class FhirDiagnosisDaoImplTest extends BaseFhirContextSensitiveTest {
 	
@@ -85,7 +86,25 @@ public class FhirDiagnosisDaoImplTest extends BaseFhirContextSensitiveTest {
 		assertThat(result, notNullValue());
 		assertThat(result.getUuid(), equalTo(DIAGNOSIS_UUID));
 	}
-	
+		@Test
+	public void search_shouldIncludeEncounterLaterOnUpperBoundDayForRecordedDate() {
+		Encounter encounter = encounterService.getEncounterByUuid(ENCOUNTER_UUID);
+		Calendar cal = Calendar.getInstance();
+		cal.set(2020, Calendar.DECEMBER, 31, 14, 30, 0);
+		cal.set(Calendar.MILLISECOND, 0);
+		encounter.setEncounterDatetime(cal.getTime());
+		encounterService.saveEncounter(encounter);
+		
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER,
+		    "dateCreated", new DateRangeParam(null, "2020-12-31"));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, not(empty()));
+		assertThat(diagnoses, everyItem(hasProperty("encounter", hasProperty("uuid", equalTo(ENCOUNTER_UUID)))));
+	}
+
 	@Test
 	public void search_shouldReturnEmptyForNonUnknownClinicalStatus() {
 		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.CONDITION_CLINICAL_STATUS_HANDLER,
