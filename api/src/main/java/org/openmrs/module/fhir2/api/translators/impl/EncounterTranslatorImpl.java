@@ -35,6 +35,7 @@ import org.openmrs.module.fhir2.api.translators.EncounterReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.EncounterTranslator;
 import org.openmrs.module.fhir2.api.translators.EncounterTypeTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -117,7 +118,15 @@ public class EncounterTranslatorImpl extends BaseEncounterTranslator implements 
 			existingEncounter.setEncounterType(encounterType);
 		}
 		
-		existingEncounter.setPatient(patientReferenceTranslator.toOpenmrsType(encounter.getSubject()));
+		// Left exactly as it is when the subject arrives withheld, rather than resolved to null and
+		// cleared. A client that read this encounter, changed something else and wrote it back is sending
+		// the mask back with it, and a mask holds no uuid - so not applying the element is what keeps the
+		// stored patient. Nothing is read from the withheld record: this preserves by not writing.
+		// FhirMaskingUtils.PRESERVABLE_PATHS names the paths that behave this way; adding one means adding
+		// a check like this at the site that writes it.
+		if (!FhirMaskingUtils.isMasked(encounter.getSubject())) {
+			existingEncounter.setPatient(patientReferenceTranslator.toOpenmrsType(encounter.getSubject()));
+		}
 		
 		// TODO Improve this to do actual diffing
 		Set<EncounterProvider> existingProviders = existingEncounter.getEncounterProviders();
@@ -136,7 +145,9 @@ public class EncounterTranslatorImpl extends BaseEncounterTranslator implements 
 		
 		existingEncounter.setEncounterProviders(existingProviders);
 		
-		existingEncounter.setLocation(encounterLocationTranslator.toOpenmrsType(encounter.getLocationFirstRep()));
+		if (!FhirMaskingUtils.isMasked(encounter.getLocationFirstRep().getLocation())) {
+			existingEncounter.setLocation(encounterLocationTranslator.toOpenmrsType(encounter.getLocationFirstRep()));
+		}
 		existingEncounter.setVisit(visitReferenceTranlator.toOpenmrsType(encounter.getPartOf()));
 		
 		encounterPeriodTranslator.toOpenmrsType(existingEncounter, encounter.getPeriod());

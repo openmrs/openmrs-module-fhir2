@@ -10,8 +10,10 @@
 package org.openmrs.module.fhir2.masking;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.iterableWithSize;
 import static org.hamcrest.Matchers.not;
@@ -45,6 +47,7 @@ import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirEncounterService;
 import org.openmrs.module.fhir2.api.FhirPatientService;
 import org.openmrs.module.fhir2.api.FhirPractitionerService;
+import org.openmrs.module.fhir2.api.MaskedWritePolicy;
 import org.openmrs.module.fhir2.api.dao.FhirPatientDao;
 import org.openmrs.module.fhir2.api.search.SearchQuery;
 import org.openmrs.module.fhir2.api.search.SearchQueryInclude;
@@ -56,6 +59,8 @@ import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.security.AuthorizationRules;
 import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * What a {@link org.openmrs.security.DomainObjectAuthorizationRule} does to a FHIR read, and to a
@@ -107,6 +112,12 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	
 	private MaskingTestRule providerRule;
 	
+	private MaskingTestRule visitRule;
+	
+	private static final String POLICY_BEAN_NAME = "fhirMaskingContextSensitiveTestPolicy";
+	
+	private boolean policyRegistered;
+	
 	@BeforeEach
 	public void registerRules() {
 		patientRule = new MaskingTestRule(org.openmrs.Patient.class, null);
@@ -114,14 +125,37 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		conceptRule = new MaskingTestRule(Concept.class, null);
 		locationRule = new MaskingTestRule(Location.class, null);
 		providerRule = new MaskingTestRule(Provider.class, null);
-		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule);
+		visitRule = new MaskingTestRule(org.openmrs.Visit.class, null);
+		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule, visitRule);
 	}
 	
 	@AfterEach
 	public void unregisterRules() {
 		// the evaluator is a singleton of the context the whole suite shares, so a rule left behind is a
 		// rule every later test in the JVM has
-		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule);
+		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule,
+		    visitRule);
+	}
+	
+	@AfterEach
+	public void unregisterPolicy() {
+		// same hazard as a rule, and worse: a policy left behind would let a later test's write proceed
+		// with a withheld element without anything in that test saying so
+		if (policyRegistered) {
+			((DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext).getBeanFactory())
+			        .destroySingleton(POLICY_BEAN_NAME);
+			policyRegistered = false;
+		}
+	}
+	
+	/**
+	 * Contributes a policy the way a module would, as a bean, since that is how
+	 * {@code Context.getRegisteredComponents} finds one. Registered per test rather than declared, for
+	 * the reason {@link MaskingTestRule} is.
+	 */
+	private void registerPolicy(MaskedWritePolicy policy) {
+		((ConfigurableApplicationContext) applicationContext).getBeanFactory().registerSingleton(POLICY_BEAN_NAME, policy);
+		policyRegistered = true;
 	}
 	
 	@Test
@@ -173,6 +207,78 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	 * so the inbound translator resolves it to null and {@code encounter_location_id} is nullable,
 	 * which means nothing downstream would have objected.
 	 */
+	/**
+	 * The exception a policy buys: the same write the test below refuses now goes through, and the
+	 * withheld location is still there afterwards because the element was never applied.
+	 */
+	@Test
+	public void update_shouldLeaveAPermittedWithheldElementUnappliedRatherThanRefuseTheWrite() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		String encounterUuid = encounter.getUuid();
+		String locationUuid = encounter.getLocation().getUuid();
+		
+		locationRule.deniedUuid = locationUuid;
+		registerPolicy((resource, path) -> "Encounter.location.location".equals(path));
+		
+		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
+		assertThat(FhirMaskingUtils.withheldPaths(read), contains("Encounter.location.location"));
+		
+		assertThat(encounterService.update(encounterUuid, read), is(notNullValue()));
+		
+		Context.flushSession();
+		Context.clearSession();
+		
+		// not cleared, and not read either: the element was skipped, so the stored value simply stayed
+		assertThat(Context.getEncounterService().getEncounterByUuid(encounterUuid).getLocation().getUuid(),
+		    equalTo(locationUuid));
+		
+		// and still withheld on the way out - permitting a path says "leave it alone", never "show it"
+		assertThat(FhirMaskingUtils.isMasked(encounterService.get(encounterUuid).getLocationFirstRep().getLocation()),
+		    is(true));
+	}
+	
+	@Test
+	public void update_shouldStillRefuseWhenThePolicyPermitsSomeOtherPath() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		String encounterUuid = encounter.getUuid();
+		
+		locationRule.deniedUuid = encounter.getLocation().getUuid();
+		// a policy naming a different path must not wave this one through, which is what a per-type
+		// exception would have done
+		registerPolicy((resource, path) -> "Encounter.subject".equals(path));
+		
+		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounterUuid);
+		
+		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounterUuid, read));
+	}
+	
+	/**
+	 * The guard that stops a policy being taken at its word. A path whose inbound translator still
+	 * applies the element cannot be preserved by skipping it, so permitting it has to refuse anyway -
+	 * otherwise a policy could ask for exactly the data loss the refusal exists to prevent.
+	 */
+	@Test
+	public void update_shouldRefuseAWithheldPathOutsideThePreservableSetEvenWhenPermitted() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		assertThat(encounter.getVisit(), is(notNullValue()));
+		
+		// Encounter.partOf is built from the visit and its inbound site still applies the element, so it is
+		// deliberately absent from the set a policy may draw on
+		assertThat(FhirMaskingUtils.PRESERVABLE_PATHS, not(hasItem("Encounter.partOf")));
+		
+		visitRule.deniedUuid = encounter.getVisit().getUuid();
+		// permits everything, which must not be enough
+		registerPolicy((resource, path) -> true);
+		
+		org.hl7.fhir.r4.model.Encounter read = encounterService.get(encounter.getUuid());
+		assertThat(FhirMaskingUtils.withheldPaths(read), hasItem("Encounter.partOf"));
+		
+		assertThrows(ForbiddenOperationException.class, () -> encounterService.update(encounter.getUuid(), read));
+	}
+	
 	@Test
 	public void update_shouldRefuseToWriteBackAResourceWhoseReferenceIsHiddenRatherThanClearIt() {
 		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);

@@ -14,7 +14,9 @@ import static lombok.AccessLevel.PROTECTED;
 import javax.annotation.Nonnull;
 
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import ca.uhn.fhir.context.FhirContext;
@@ -37,8 +39,10 @@ import org.openmrs.OpenmrsObject;
 import org.openmrs.Retireable;
 import org.openmrs.Voidable;
 import org.openmrs.api.ValidationException;
+import org.openmrs.api.context.Context;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirService;
+import org.openmrs.module.fhir2.api.MaskedWritePolicy;
 import org.openmrs.module.fhir2.api.dao.FhirDao;
 import org.openmrs.module.fhir2.api.translators.OpenmrsFhirTranslator;
 import org.openmrs.module.fhir2.api.translators.UpdatableOpenmrsTranslator;
@@ -364,13 +368,36 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			return;
 		}
 		
-		if (FhirMaskingUtils.maskKind((Base) getTranslator().toFhirResource(existingObject)) != MaskKind.WITHHELD_ELEMENT) {
+		T shown = getTranslator().toFhirResource(existingObject);
+		if (FhirMaskingUtils.maskKind((Base) shown) != MaskKind.WITHHELD_ELEMENT) {
 			return;
 		}
 		
-		throw new ForbiddenOperationException("Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid
-		        + " cannot be updated, because part of it is withheld from the current user and writing it back "
-		        + "would clear what was withheld");
+		Set<String> blocking = new LinkedHashSet<>();
+		for (String path : FhirMaskingUtils.withheldPaths((Base) shown)) {
+			// both conditions, and the first is not negotiable by a policy: permitting a path whose inbound
+			// translator still applies the element would clear the very association the refusal protects
+			if (!FhirMaskingUtils.PRESERVABLE_PATHS.contains(path) || !permitsWithheld(shown, path)) {
+				blocking.add(path);
+			}
+		}
+		
+		if (!blocking.isEmpty()) {
+			throw new ForbiddenOperationException("Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid
+			        + " cannot be updated, because " + String.join(", ", blocking)
+			        + " is withheld from the current user and writing it back would clear it");
+		}
+	}
+	
+	/** Whether any registered policy permits this withheld element to be left unapplied. */
+	protected boolean permitsWithheld(T shown, String path) {
+		for (MaskedWritePolicy policy : Context.getRegisteredComponents(MaskedWritePolicy.class)) {
+			if (policy.permitsWithheld(shown, path)) {
+				return true;
+			}
+		}
+		
+		return false;
 	}
 	
 	protected ResourceNotFoundException resourceNotFound(String uuid) {

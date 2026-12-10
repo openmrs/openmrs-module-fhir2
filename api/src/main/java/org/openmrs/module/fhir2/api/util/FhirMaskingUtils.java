@@ -9,8 +9,10 @@
  */
 package org.openmrs.module.fhir2.api.util;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 import org.hl7.fhir.r4.model.Base;
@@ -240,6 +242,61 @@ public final class FhirMaskingUtils {
 		}
 		
 		return worst;
+	}
+	
+	/**
+	 * The FHIR paths whose inbound translator leaves a withheld element alone instead of applying it,
+	 * and which a {@link org.openmrs.module.fhir2.api.MaskedWritePolicy} can therefore permit.
+	 * <p>
+	 * An explicit list rather than a convention, because getting it wrong loses data: a path permitted
+	 * here whose translator still applies the element would clear exactly the association the refusal
+	 * was protecting. Adding a path means adding the check at the site that writes it - one
+	 * {@code isMasked} test - and a test that the stored value survives the round trip.
+	 */
+	public static final Set<String> PRESERVABLE_PATHS = Collections
+	        .unmodifiableSet(new LinkedHashSet<>(Arrays.asList("Encounter.subject", "Encounter.location.location")));
+	
+	/**
+	 * The paths of everything withheld in {@code resource}, so a caller can say which fields it is
+	 * refusing over and a policy can be asked about them one at a time.
+	 * <p>
+	 * A reference's own display is left out: it is the one withholding a write cannot lose, since the
+	 * reference beside it still carries the uuid. Everything {@link #maskKind} would call
+	 * {@link MaskKind#WITHHELD_ELEMENT} is reported.
+	 *
+	 * @param resource a resource, may be null
+	 * @return the withheld paths, in the order the walk found them
+	 */
+	public static Set<String> withheldPaths(Base resource) {
+		Set<String> paths = new LinkedHashSet<>();
+		if (resource != null) {
+			withheldPaths(resource, resource.fhirType(), paths, Collections.newSetFromMap(new IdentityHashMap<>()));
+		}
+		return paths;
+	}
+	
+	private static void withheldPaths(Base base, String path, Set<String> paths, Set<Base> visited) {
+		if (base == null || !visited.add(base)) {
+			return;
+		}
+		
+		if (isMaskedBase(base)) {
+			paths.add(path);
+			return;
+		}
+		
+		boolean reference = base instanceof Reference;
+		for (Property child : base.children()) {
+			// the display of a reference is the harmless case, and reporting it would invite a policy to
+			// permit something that never needed permitting
+			if (reference && "display".equals(child.getName())) {
+				continue;
+			}
+			
+			for (Base value : child.getValues()) {
+				withheldPaths(value, path + "." + child.getName(), paths, visited);
+			}
+		}
 	}
 	
 	private static boolean isMaskedBase(Base base) {
