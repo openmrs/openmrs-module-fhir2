@@ -30,6 +30,7 @@ import org.openmrs.module.fhir2.api.translators.GenderTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonAddressTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonNameTranslator;
 import org.openmrs.module.fhir2.api.translators.PractitionerTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -65,15 +66,22 @@ public class PractitionerTranslatorUserImpl implements PractitionerTranslator<Us
 		practitioner.addIdentifier(userIdentifier);
 		
 		if (user.getPerson() != null) {
-			practitioner.setBirthDateElement(birthDateTranslator.toFhirResource(user.getPerson()));
-			
-			practitioner.setGender(genderTranslator.toFhirResource(user.getPerson().getGender()));
-			for (PersonName name : user.getPerson().getNames()) {
-				practitioner.addName(nameTranslator.toFhirResource(name));
-			}
-			
-			for (PersonAddress address : user.getPerson().getAddresses()) {
-				practitioner.addAddress(addressTranslator.toFhirResource(address));
+			// read off the person rather than the user, which a rule can refuse separately - see
+			// PractitionerTranslatorProviderImpl, where the same applies to a provider's person
+			if (FhirMaskingUtils.isRefused(user.getPerson())) {
+				FhirMaskingUtils.maskValue(practitioner.getBirthDateElement());
+				FhirMaskingUtils.maskValue(practitioner.getGenderElement());
+			} else {
+				practitioner.setBirthDateElement(birthDateTranslator.toFhirResource(user.getPerson()));
+				
+				practitioner.setGender(genderTranslator.toFhirResource(user.getPerson().getGender()));
+				for (PersonName name : user.getPerson().getNames()) {
+					practitioner.addName(nameTranslator.toFhirResource(name));
+				}
+				
+				for (PersonAddress address : user.getPerson().getAddresses()) {
+					practitioner.addAddress(addressTranslator.toFhirResource(address));
+				}
 			}
 		}
 		practitioner.getMeta().setLastUpdated(getLastUpdated(user));

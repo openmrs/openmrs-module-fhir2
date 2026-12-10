@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import ca.uhn.fhir.model.primitive.InstantDt;
 import ca.uhn.fhir.rest.api.server.IBundleProvider;
+import ca.uhn.fhir.rest.server.method.ResponsePage;
 import lombok.Getter;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
@@ -61,10 +62,15 @@ public class TwoSearchQueryBundleProvider implements IBundleProvider {
 		this.secondProviderSize = Optional.ofNullable(secondProvider.size()).orElse(Integer.MAX_VALUE);
 	}
 	
+	/**
+	 * The overload taking a {@link ResponsePage.ResponsePageBuilder}, passed on to whichever child
+	 * provider serves the page so the rows a rule refused are reported to HAPI from here too.
+	 */
 	@Transactional(readOnly = true)
 	@Nonnull
 	@Override
-	public List<IBaseResource> getResources(int fromIndex, int toIndex) {
+	public List<IBaseResource> getResources(int fromIndex, int toIndex,
+	        @Nonnull ResponsePage.ResponsePageBuilder pageBuilder) {
 		int firstResult = 0;
 		if (fromIndex >= 0) {
 			firstResult = fromIndex;
@@ -84,28 +90,34 @@ public class TwoSearchQueryBundleProvider implements IBundleProvider {
 		}
 		
 		if (lastResult <= firstProviderSize) {
-			return firstProvider.getResources(firstResult, lastResult);
+			return firstProvider.getResources(firstResult, lastResult, pageBuilder);
 		}
 		
 		if (firstResult >= firstProviderSize) {
-			return secondProvider.getResources(firstResult - firstProviderSize, lastResult - firstProviderSize);
+			return secondProvider.getResources(firstResult - firstProviderSize, lastResult - firstProviderSize, pageBuilder);
 		}
 		
 		// case of intersection
 		int numResultsFromFirstProvider = firstProviderSize - firstResult;
 		int numResultsFromSecondProvider = lastResult - firstProviderSize;
 		
-		List<IBaseResource> resourcesFromFirstProvider = firstProvider.getResources(firstResult, firstProviderSize);
-		List<IBaseResource> requiredResourcesFromFirstProvider = resourcesFromFirstProvider.subList(0,
-		    numResultsFromFirstProvider);
-		List<IBaseResource> includedResourcesFromFirstProvider = resourcesFromFirstProvider
-		        .subList(numResultsFromFirstProvider, resourcesFromFirstProvider.size());
+		// Both counts come from each child's size(), taken when this provider was built and therefore
+		// before any rule had refused anything, so a child can now hand back fewer resources than the
+		// count says. Splitting at an index past the end of what arrived would throw where the page should
+		// simply be shorter, so each split is clamped to what is actually there.
+		List<IBaseResource> resourcesFromFirstProvider = firstProvider.getResources(firstResult, firstProviderSize,
+		    pageBuilder);
+		int firstSplit = Math.min(numResultsFromFirstProvider, resourcesFromFirstProvider.size());
+		List<IBaseResource> requiredResourcesFromFirstProvider = resourcesFromFirstProvider.subList(0, firstSplit);
+		List<IBaseResource> includedResourcesFromFirstProvider = resourcesFromFirstProvider.subList(firstSplit,
+		    resourcesFromFirstProvider.size());
 		
-		List<IBaseResource> resourcesFromSecondProvider = secondProvider.getResources(0, numResultsFromSecondProvider);
-		List<IBaseResource> requiredResourcesFromSecondProvider = resourcesFromSecondProvider.subList(0,
-		    numResultsFromSecondProvider);
-		List<IBaseResource> includedResourcesFromSecondProvider = resourcesFromSecondProvider
-		        .subList(numResultsFromSecondProvider, resourcesFromSecondProvider.size());
+		List<IBaseResource> resourcesFromSecondProvider = secondProvider.getResources(0, numResultsFromSecondProvider,
+		    pageBuilder);
+		int secondSplit = Math.min(numResultsFromSecondProvider, resourcesFromSecondProvider.size());
+		List<IBaseResource> requiredResourcesFromSecondProvider = resourcesFromSecondProvider.subList(0, secondSplit);
+		List<IBaseResource> includedResourcesFromSecondProvider = resourcesFromSecondProvider.subList(secondSplit,
+		    resourcesFromSecondProvider.size());
 		
 		List<IBaseResource> resultList = new ArrayList<>();
 		
