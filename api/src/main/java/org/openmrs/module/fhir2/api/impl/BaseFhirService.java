@@ -21,6 +21,7 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.api.Constants;
 import ca.uhn.fhir.rest.api.PatchTypeEnum;
 import ca.uhn.fhir.rest.api.server.RequestDetails;
+import ca.uhn.fhir.rest.server.exceptions.ForbiddenOperationException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceGoneException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
@@ -29,6 +30,7 @@ import com.google.common.reflect.TypeToken;
 import lombok.Getter;
 import lombok.Setter;
 import org.hl7.fhir.instance.model.api.IAnyResource;
+import org.hl7.fhir.r4.model.Base;
 import org.openmrs.Auditable;
 import org.openmrs.OpenmrsMetadata;
 import org.openmrs.OpenmrsObject;
@@ -40,6 +42,8 @@ import org.openmrs.module.fhir2.api.FhirService;
 import org.openmrs.module.fhir2.api.dao.FhirDao;
 import org.openmrs.module.fhir2.api.translators.OpenmrsFhirTranslator;
 import org.openmrs.module.fhir2.api.translators.UpdatableOpenmrsTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils.MaskKind;
 import org.openmrs.module.fhir2.api.util.FhirUtils;
 import org.openmrs.module.fhir2.api.util.JsonPatchUtils;
 import org.openmrs.module.fhir2.api.util.XmlPatchUtils;
@@ -82,7 +86,13 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		
 		if (openmrsObj == null) {
 			throw resourceNotFound(uuid);
-		} else if (isVoided(openmrsObj) || isRetired(openmrsObj)) {
+		}
+		
+		// Before the voided check, not after: a refused record that is also voided would otherwise answer
+		// 410 where an unknown uuid answers 404, and the difference tells a client the record exists
+		requireNotRefused(openmrsObj, uuid);
+		
+		if (isVoided(openmrsObj) || isRetired(openmrsObj)) {
 			throw new ResourceGoneException(
 			        "Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid + " is gone/deleted");
 		}
@@ -90,10 +100,15 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		return getTranslator().toFhirResource(openmrsObj);
 	}
 	
+	/**
+	 * Also the path _include takes, so a refused resource is left out of the included set rather than
+	 * refused the whole request: the entries the caller did ask for are theirs to read.
+	 */
 	@Override
 	public List<T> get(@Nonnull Collection<String> uuids) {
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
-		return getDao().get(uuids).stream().map(translator::toFhirResource).collect(Collectors.toList());
+		return getDao().get(uuids).stream().filter(openmrsObj -> !FhirMaskingUtils.isRefused(openmrsObj))
+		        .map(translator::toFhirResource).collect(Collectors.toList());
 	}
 	
 	@Override
@@ -142,6 +157,12 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		
 		U existingObject = getDao().get(uuid);
 		
+		// Ahead of the create-if-not-exists branch below, so a refused record is never mistaken for an
+		// absent one: writing to it would blank a record the user is not allowed to see the contents of.
+		requireNotRefused(existingObject, uuid);
+		
+		requireWritableWithMaskedContent(existingObject, uuid);
+		
 		if (existingObject == null) {
 			if (!handlesOpenmrsMetadata || !createIfNotExists) {
 				throw resourceNotFound(uuid);
@@ -169,6 +190,10 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			throw resourceNotFound(uuid);
 		}
 		
+		requireNotRefused(existingObject, uuid);
+		
+		requireWritableWithMaskedContent(existingObject, uuid);
+		
 		OpenmrsFhirTranslator<U, T> translator = getTranslator();
 		
 		T existingFhirObject = translator.toFhirResource(existingObject);
@@ -195,6 +220,12 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		if (uuid == null) {
 			throw new InvalidRequestException("Uuid cannot be null.");
 		}
+		
+		// Read first, only to ask the rules. getDao().delete(uuid) returns what it voided, which is too
+		// late to refuse: by then the record is already gone. The cost is one extra select per delete, and
+		// there is no way to skip it when no rule is registered, because whether a rule exists is not a
+		// question a module can ask - see FhirMaskingUtils.
+		requireNotRefused(getDao().get(uuid), uuid);
 		
 		U openmrsObj = getDao().delete(uuid);
 		
@@ -278,6 +309,68 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	protected Boolean isJsonMergePatch(RequestDetails requestDetails) {
 		String contentType = requestDetails.getHeader(Constants.HEADER_CONTENT_TYPE);
 		return contentType != null && contentType.equalsIgnoreCase("application/merge-patch+json");
+	}
+	
+	/**
+	 * Refuses the operation when a {@link org.openmrs.security.DomainObjectAuthorizationRule} refuses
+	 * {@code object}, whether it is being read or written.
+	 * <p>
+	 * A write is guarded as well as a read because the alternative is worse than disclosure: a user who
+	 * cannot be shown a record could otherwise overwrite or void it, blanking contents they were never
+	 * allowed to see. Nothing here tries to decide whether a rule that withholds a record also means to
+	 * forbid writing to it - a rule says only that this user may not have this record, and the safe
+	 * reading of that for a write is the same refusal.
+	 * <p>
+	 * Reports the same {@link ResourceNotFoundException} a uuid nobody has would get. A distinct status
+	 * or a different message would confirm that the record exists, which is most of what masking it was
+	 * for.
+	 *
+	 * @param object the record the operation is about, may be null when there is none
+	 * @param uuid the uuid the caller asked for, for the message
+	 */
+	protected void requireNotRefused(U object, String uuid) {
+		if (object != null && FhirMaskingUtils.isRefused(object)) {
+			throw resourceNotFound(uuid);
+		}
+	}
+	
+	/**
+	 * Refuses a write to a record this user was shown with something withheld, unless a
+	 * {@link MaskedWriteHandler} claims the type and can keep what was withheld.
+	 * <p>
+	 * The client is not at fault: it read the resource, changed a field and sent it back, mask and all.
+	 * But a mask holds no uuid, so every inbound reference translator resolves it to null and the write
+	 * would clear the association it stood for - loudly where the column is not nullable, silently
+	 * where it is, which is the common case and the dangerous one.
+	 * <p>
+	 * Decided from the server's own translation of the stored record, never from the payload. A client
+	 * that strips the extension would otherwise be told there is nothing hidden, and the write would go
+	 * through exactly as before.
+	 * <p>
+	 * {@link ForbiddenOperationException} rather than the 404 a refused record itself gets: this user
+	 * has already been shown this resource, so there is nothing left to conceal by pretending it is
+	 * absent, and a reader needs to be able to tell "you may not write this" from "there is no such
+	 * record". A withheld <em>display</em> does not refuse anything. The element it sits on still holds
+	 * its own value, so the inbound translator resolves it to the record it always did and nothing is
+	 * lost - which is why the kind of withholding is distinguished rather than merely detected.
+	 *
+	 * @param existingObject the stored record, may be null when there is none
+	 * @param uuid the uuid the caller asked for, for the message
+	 */
+	protected void requireWritableWithMaskedContent(U existingObject, String uuid) {
+		// also what keeps the translation below off the path of a write with nobody to judge by, which is
+		// every write in a unit test of this module or of one depending on it
+		if (existingObject == null || !FhirMaskingUtils.rulesCanApply()) {
+			return;
+		}
+		
+		if (FhirMaskingUtils.maskKind((Base) getTranslator().toFhirResource(existingObject)) != MaskKind.WITHHELD_ELEMENT) {
+			return;
+		}
+		
+		throw new ForbiddenOperationException("Resource of type " + resourceClass.getSimpleName() + " with ID " + uuid
+		        + " cannot be updated, because part of it is withheld from the current user and writing it back "
+		        + "would clear what was withheld");
 	}
 	
 	protected ResourceNotFoundException resourceNotFound(String uuid) {

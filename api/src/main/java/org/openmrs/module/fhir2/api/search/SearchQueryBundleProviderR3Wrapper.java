@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 import ca.uhn.fhir.rest.api.server.IBundleProvider;
+import ca.uhn.fhir.rest.server.method.ResponsePage;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
 import org.hl7.fhir.r4.model.Condition;
@@ -61,9 +62,12 @@ public class SearchQueryBundleProviderR3Wrapper implements IBundleProvider, Seri
 	
 	@Override
 	@Nonnull
-	public List<IBaseResource> getResources(int theFromIndex, int theToIndex) {
-		return bundleProvider.getResources(theFromIndex, theToIndex).stream().map(this::transformToR3)
-		        .filter(Objects::nonNull).collect(Collectors.toList());
+	public List<IBaseResource> getResources(int theFromIndex, int theToIndex,
+	        @Nonnull ResponsePage.ResponsePageBuilder theResponsePageBuilder) {
+		// the builder is passed through rather than dropped: the wrapped provider is what knows how many
+		// rows a rule refused, and R3 clients need the next link the same as R4 ones
+		return bundleProvider.getResources(theFromIndex, theToIndex, theResponsePageBuilder).stream()
+		        .map(this::transformToR3).filter(Objects::nonNull).collect(Collectors.toList());
 	}
 	
 	@Override
