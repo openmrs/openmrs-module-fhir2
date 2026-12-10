@@ -25,6 +25,7 @@ import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.MedicationRequest;
+import org.hl7.fhir.r4.model.Reference;
 import org.openmrs.Concept;
 import org.openmrs.Drug;
 import org.openmrs.DrugOrder;
@@ -43,6 +44,7 @@ import org.openmrs.module.fhir2.api.translators.MedicationRequestTranslator;
 import org.openmrs.module.fhir2.api.translators.OrderIdentifierTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PractitionerReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -129,9 +131,14 @@ public class MedicationRequestTranslatorImpl implements MedicationRequestTransla
 		medicationRequest.setDispenseRequest(medicationRequestDispenseRequestComponentTranslator.toFhirResource(drugOrder));
 		
 		if (drugOrder.getPreviousOrder() != null) {
-			medicationRequest.setPriorPrescription(
-			    medicationRequestReferenceTranslator.toFhirResource((DrugOrder) drugOrder.getPreviousOrder())
-			            .setIdentifier(orderIdentifierTranslator.toFhirResource(drugOrder.getPreviousOrder())));
+			Reference priorPrescription = medicationRequestReferenceTranslator
+			        .toFhirResource((DrugOrder) drugOrder.getPreviousOrder());
+			// the identifier is the previous order's number, so chaining it on unconditionally would put
+			// back the identity a rule refusing that order had just removed
+			if (!FhirMaskingUtils.isMasked(priorPrescription)) {
+				priorPrescription.setIdentifier(orderIdentifierTranslator.toFhirResource(drugOrder.getPreviousOrder()));
+			}
+			medicationRequest.setPriorPrescription(priorPrescription);
 		}
 		
 		if (drugOrder.getFulfillerStatus() != null) {

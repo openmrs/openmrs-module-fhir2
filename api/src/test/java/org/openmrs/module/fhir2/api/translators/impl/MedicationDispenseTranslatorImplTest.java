@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Date;
 
 import org.hamcrest.Matchers;
@@ -28,7 +30,6 @@ import org.hl7.fhir.r4.model.Dosage;
 import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Timing;
-import org.joda.time.DateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -271,8 +272,8 @@ public class MedicationDispenseTranslatorImplTest {
 	
 	@Test
 	public void toFhirResource_shouldTranslateDateLastUpdated() {
-		Date dateCreated = new DateTime("2012-01-01").toDate();
-		Date dateChanged = new DateTime("2012-02-01").toDate();
+		Date dateCreated = atStartOfDay("2012-01-01");
+		Date dateChanged = atStartOfDay("2012-02-01");
 		
 		// should use date created if only date created
 		openmrsDispense.setDateCreated(dateCreated);
@@ -882,5 +883,10 @@ public class MedicationDispenseTranslatorImplTest {
 		Reference r = new Reference();
 		r.setReference("reference");
 		return r;
+	}
+	
+	/** Local midnight on an ISO date, which is what {@code new DateTime(String)} used to give here. */
+	private Date atStartOfDay(String isoDate) {
+		return Date.from(LocalDate.parse(isoDate).atStartOfDay(ZoneId.systemDefault()).toInstant());
 	}
 };

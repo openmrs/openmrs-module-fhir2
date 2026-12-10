@@ -104,6 +104,10 @@ public class FhirImmunizationServiceImpl extends BaseFhirService<Immunization, O
 			throw resourceNotFound(uuid);
 		}
 		
+		// this override never reaches BaseFhirService.delete, so the check has to be made here too -
+		// without it a refused uuid answers 500 from core's own guard where an unknown one answers 404
+		requireNotRefused(obs, uuid);
+		
 		obsService.voidObs(obs, "Voided via FHIR API");
 	}
 	
