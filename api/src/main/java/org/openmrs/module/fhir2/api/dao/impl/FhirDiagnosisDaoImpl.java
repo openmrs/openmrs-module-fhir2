@@ -16,11 +16,14 @@ import javax.persistence.criteria.Path;
 import javax.persistence.criteria.Predicate;
 
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 
+import ca.uhn.fhir.model.api.TemporalPrecisionEnum;
 import ca.uhn.fhir.rest.param.DateParam;
 import ca.uhn.fhir.rest.param.DateRangeParam;
+import ca.uhn.fhir.rest.param.ParamPrefixEnum;
 import ca.uhn.fhir.rest.param.QuantityAndListParam;
 import ca.uhn.fhir.rest.param.ReferenceAndListParam;
 import ca.uhn.fhir.rest.param.TokenAndListParam;
@@ -132,20 +135,69 @@ public class FhirDiagnosisDaoImpl extends BaseFhirDao<Diagnosis> implements Fhir
 			CriteriaBuilder cb = criteriaContext.getCriteriaBuilder();
 			List<Predicate> predicates = new ArrayList<>();
 			
-			DateParam lowerBound = dateRange.getLowerBound();
-			if (lowerBound != null && lowerBound.getValue() != null) {
-				predicates.add(cb.greaterThanOrEqualTo(encounterDatetime, lowerBound.getValue()));
+			Predicate lower = toDatePredicate(cb, encounterDatetime, dateRange.getLowerBound(),
+			    ParamPrefixEnum.GREATERTHAN_OR_EQUALS);
+			if (lower != null) {
+				predicates.add(lower);
 			}
 			
-			DateParam upperBound = dateRange.getUpperBound();
-			if (upperBound != null && upperBound.getValue() != null) {
-				predicates.add(cb.lessThanOrEqualTo(encounterDatetime, upperBound.getValue()));
+			Predicate upper = toDatePredicate(cb, encounterDatetime, dateRange.getUpperBound(),
+			    ParamPrefixEnum.LESSTHAN_OR_EQUALS);
+			if (upper != null) {
+				predicates.add(upper);
 			}
 			
 			if (!predicates.isEmpty()) {
 				criteriaContext.addPredicate(cb.and(predicates.toArray(new Predicate[0])));
 			}
 		}
+	}
+	
+	private Predicate toDatePredicate(CriteriaBuilder cb, Path<Date> path, DateParam param, ParamPrefixEnum defaultPrefix) {
+		if (param == null || param.getValue() == null) {
+			return null;
+		}
+		
+		Date start = param.getValue();
+		Date end = exclusiveEnd(start, param.getPrecision());
+		ParamPrefixEnum prefix = param.getPrefix() != null ? param.getPrefix() : defaultPrefix;
+		
+		switch (prefix) {
+			case GREATERTHAN:
+				return cb.greaterThanOrEqualTo(path, end);
+			case GREATERTHAN_OR_EQUALS:
+			case STARTS_AFTER:
+				return cb.greaterThanOrEqualTo(path, start);
+			case LESSTHAN:
+				return cb.lessThan(path, start);
+			case LESSTHAN_OR_EQUALS:
+			case ENDS_BEFORE:
+				return cb.lessThan(path, end);
+			case NOT_EQUAL:
+				return cb.or(cb.lessThan(path, start), cb.greaterThanOrEqualTo(path, end));
+			case EQUAL:
+			default:
+				return cb.and(cb.greaterThanOrEqualTo(path, start), cb.lessThan(path, end));
+		}
+	}
+	
+	private Date exclusiveEnd(Date start, TemporalPrecisionEnum precision) {
+		Calendar cal = Calendar.getInstance();
+		cal.setTime(start);
+		if (precision == TemporalPrecisionEnum.YEAR) {
+			cal.add(Calendar.YEAR, 1);
+		} else if (precision == TemporalPrecisionEnum.MONTH) {
+			cal.add(Calendar.MONTH, 1);
+		} else if (precision == TemporalPrecisionEnum.DAY) {
+			cal.add(Calendar.DAY_OF_MONTH, 1);
+		} else if (precision == TemporalPrecisionEnum.MINUTE) {
+			cal.add(Calendar.MINUTE, 1);
+		} else if (precision == TemporalPrecisionEnum.SECOND) {
+			cal.add(Calendar.SECOND, 1);
+		} else {
+			cal.add(Calendar.MILLISECOND, 1);
+		}
+		return cal.getTime();
 	}
 	
 	private <U> void handleOnsetAge(OpenmrsFhirCriteriaContext<Diagnosis, U> criteriaContext,
