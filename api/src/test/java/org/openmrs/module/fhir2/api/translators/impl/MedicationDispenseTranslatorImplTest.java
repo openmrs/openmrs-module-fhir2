@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Date;
 
 import org.hamcrest.Matchers;
@@ -28,7 +30,6 @@ import org.hl7.fhir.r4.model.Dosage;
 import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Timing;
-import org.joda.time.DateTime;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -268,8 +269,8 @@ public class MedicationDispenseTranslatorImplTest {
 	
 	@Test
 	public void toFhirResource_shouldTranslateDateLastUpdated() {
-		Date dateCreated = new DateTime("2012-01-01").toDate();
-		Date dateChanged = new DateTime("2012-02-01").toDate();
+		Date dateCreated = Date.from(LocalDate.of(2012, 1, 1).atStartOfDay(ZoneId.systemDefault()).toInstant());
+		Date dateChanged = Date.from(LocalDate.of(2012, 2, 1).atStartOfDay(ZoneId.systemDefault()).toInstant());
 		
 		// should use date created if only date created
 		openmrsDispense.setDateCreated(dateCreated);
