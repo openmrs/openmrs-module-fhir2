@@ -10,19 +10,26 @@
 package org.openmrs.module.fhir2.api.dao.impl;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 
 import java.util.List;
 
+import ca.uhn.fhir.rest.param.DateRangeParam;
+import ca.uhn.fhir.rest.param.QuantityAndListParam;
+import ca.uhn.fhir.rest.param.QuantityOrListParam;
+import ca.uhn.fhir.rest.param.QuantityParam;
 import ca.uhn.fhir.rest.param.ReferenceAndListParam;
 import ca.uhn.fhir.rest.param.ReferenceOrListParam;
 import ca.uhn.fhir.rest.param.ReferenceParam;
 import ca.uhn.fhir.rest.param.TokenAndListParam;
+import ca.uhn.fhir.rest.param.TokenOrListParam;
 import ca.uhn.fhir.rest.param.TokenParam;
 import org.junit.Before;
 import org.junit.Test;
@@ -35,6 +42,7 @@ import org.openmrs.module.fhir2.api.dao.FhirDiagnosisDao;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
 import org.springframework.beans.factory.ObjectFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Calendar;
 
 public class FhirDiagnosisDaoImplTest extends BaseFhirContextSensitiveTest {
 	
@@ -45,7 +53,8 @@ public class FhirDiagnosisDaoImplTest extends BaseFhirContextSensitiveTest {
 	private static final String DIAGNOSIS_UUID = "f3a0d4ef-500d-4301-9237-ee2adfed60ec";
 	
 	private static final String CIEL_URN = "https://openconceptlab.org/orgs/CIEL/sources/CIEL";
-	
+
+
 	private static final String BIPOLAR_CODE = "115924";
 	
 	@Autowired
@@ -76,6 +85,95 @@ public class FhirDiagnosisDaoImplTest extends BaseFhirContextSensitiveTest {
 		Diagnosis result = dao.get(DIAGNOSIS_UUID);
 		assertThat(result, notNullValue());
 		assertThat(result.getUuid(), equalTo(DIAGNOSIS_UUID));
+	}
+		@Test
+	public void search_shouldIncludeEncounterLaterOnUpperBoundDayForRecordedDate() {
+		Encounter encounter = encounterService.getEncounterByUuid(ENCOUNTER_UUID);
+		Calendar cal = Calendar.getInstance();
+		cal.set(2020, Calendar.DECEMBER, 31, 14, 30, 0);
+		cal.set(Calendar.MILLISECOND, 0);
+		encounter.setEncounterDatetime(cal.getTime());
+		encounterService.saveEncounter(encounter);
+		
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER,
+		    "dateCreated", new DateRangeParam(null, "2020-12-31"));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, not(empty()));
+		assertThat(diagnoses, everyItem(hasProperty("encounter", hasProperty("uuid", equalTo(ENCOUNTER_UUID)))));
+	}
+
+	@Test
+	public void search_shouldReturnEmptyForNonUnknownClinicalStatus() {
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.CONDITION_CLINICAL_STATUS_HANDLER,
+		    new TokenAndListParam().addAnd(new TokenParam(FhirConstants.CONDITION_CLINICAL_SYSTEM_URI, "active")));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, empty());
+	}
+	
+	@Test
+	public void search_shouldReturnDiagnosesForUnknownClinicalStatus() {
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.CONDITION_CLINICAL_STATUS_HANDLER,
+		    new TokenAndListParam().addAnd(new TokenParam(FhirConstants.CONDITION_CLINICAL_SYSTEM_URI, "unknown")));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, not(empty()));
+	}
+	
+	@Test
+	public void search_shouldReturnDiagnosesWhenClinicalStatusOrListIncludesUnknown() {
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.CONDITION_CLINICAL_STATUS_HANDLER,
+		    new TokenAndListParam()
+		            .addAnd(new TokenOrListParam().addOr(new TokenParam(FhirConstants.CONDITION_CLINICAL_SYSTEM_URI, "active"))
+		                    .addOr(new TokenParam(FhirConstants.CONDITION_CLINICAL_SYSTEM_URI, "unknown"))));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, not(empty()));
+	}
+	
+	@Test
+	public void search_shouldReturnEmptyForOnsetDateParam() {
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER,
+		    "onsetDate", new DateRangeParam("2020-01-01", "2020-12-31"));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, empty());
+	}
+	
+	@Test
+	public void search_shouldReturnEmptyForOnsetAgeParam() {
+		SearchParameterMap params = new SearchParameterMap().addParameter(FhirConstants.QUANTITY_SEARCH_HANDLER,
+		    new QuantityAndListParam().addAnd(new QuantityOrListParam().addOr(new QuantityParam(5))));
+		
+		List<Diagnosis> diagnoses = dao.getSearchResults(params);
+		
+		assertThat(diagnoses, notNullValue());
+		assertThat(diagnoses, empty());
+	}
+	
+	@Test
+	public void search_shouldFilterRecordedDateByEncounterDatetime() {
+		List<Diagnosis> allDiagnoses = dao.getSearchResults(new SearchParameterMap());
+		assertThat(allDiagnoses, not(empty()));
+		
+		SearchParameterMap futureParams = new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER,
+		    "dateCreated", new DateRangeParam("2099-01-01", "2099-12-31"));
+		
+		List<Diagnosis> futureDiagnoses = dao.getSearchResults(futureParams);
+		
+		assertThat(futureDiagnoses, notNullValue());
+		assertThat(futureDiagnoses, empty());
 	}
 	
 	@Test
