@@ -31,6 +31,15 @@ public class FhirOpenmrsConditionServiceImpl extends BaseFhirService<Condition, 
 	@Setter(value = PROTECTED, onMethod_ = @Autowired)
 	private FhirConditionDao dao;
 	
+	/**
+	 * Conditions carry openmrs-core's optimistic-locking version as {@code meta.versionId}, so a stale
+	 * {@code If-Match} can be refused.
+	 */
+	@Override
+	protected boolean isVersionChecked() {
+		return true;
+	}
+	
 	@Getter(value = PROTECTED)
 	@Setter(value = PROTECTED, onMethod_ = @Autowired)
 	private ConditionTranslator<org.openmrs.Condition> translator;

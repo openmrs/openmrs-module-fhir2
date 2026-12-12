@@ -22,6 +22,7 @@ import ca.uhn.fhir.rest.api.Constants;
 import ca.uhn.fhir.rest.api.PatchTypeEnum;
 import ca.uhn.fhir.rest.api.server.RequestDetails;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceGoneException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
@@ -156,9 +157,36 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 			//update but the return type provides no way, so we use the user data map on the request details object
 			//for this purpose as the recommended way, please refer to the javadocs of RequestDetails.getUserData().
 			requestDetails.getUserData().put(FhirConstants.USER_DATA_KEY_OUTCOME_CREATED, true);
+		} else if (isVersionChecked()) {
+			checkVersion(uuid, existingObject, updatedResource);
 		}
 		
 		return applyUpdate(existingObject, updatedResource);
+	}
+	
+	/**
+	 * Whether {@link #update(String, IAnyResource, RequestDetails, boolean)} refuses an update whose id
+	 * carries a version (from {@code If-Match}) that is no longer the stored one. Only services whose
+	 * translator serves a real version as {@code meta.versionId} should return {@code true}; the
+	 * default {@code versionId}, {@code dateChanged}, is not one.
+	 *
+	 * @return {@code false} unless overridden
+	 */
+	protected boolean isVersionChecked() {
+		return false;
+	}
+	
+	private void checkVersion(String uuid, U existingObject, T updatedResource) {
+		String expected = updatedResource.getIdElement().getVersionIdPart();
+		if (expected == null || expected.trim().isEmpty()) {
+			return;
+		}
+		
+		String current = getTranslator().toFhirResource(existingObject).getMeta().getVersionId();
+		if (!expected.equals(current)) {
+			throw new PreconditionFailedException(updatedResource.fhirType() + " " + uuid
+			        + " has been changed since version " + expected + "; current version is " + current);
+		}
 	}
 	
 	@Override
