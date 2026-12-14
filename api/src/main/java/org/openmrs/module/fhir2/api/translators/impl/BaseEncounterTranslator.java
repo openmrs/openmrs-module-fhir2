@@ -17,6 +17,7 @@ import org.hl7.fhir.r4.model.Coding;
 import org.openmrs.Location;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.dao.impl.FhirEncounterClassMapDaoImpl;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public abstract class BaseEncounterTranslator {
@@ -30,9 +31,12 @@ public abstract class BaseEncounterTranslator {
 		coding.setSystem(FhirConstants.ENCOUNTER_CLASS_VALUE_SET_URI);
 		// The default code for anything that cannot be matched with FHIR codes.
 		coding.setCode("AMB");
-		if (location == null) {
+		if (location == null || FhirMaskingUtils.isRefused(location)) {
+			// the class is looked up by the location's uuid, so a refused location keeps the default rather
+			// than the class mapped for it - the location reference beside it is already a mask
 			return coding;
 		}
+		
 		String classCode = encounterClassMap.getFhirClass(location.getUuid());
 		if (classCode != null) {
 			coding.setCode(classCode);

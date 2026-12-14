@@ -33,6 +33,7 @@ import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonAddressTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonNameTranslator;
 import org.openmrs.module.fhir2.api.translators.RelatedPersonTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -81,25 +82,34 @@ public class RelatedPersonTranslatorImpl implements RelatedPersonTranslator {
 			}
 		}
 		
-		for (PersonName name : omrsRelatedPerson.getNames()) {
-			relatedPerson.addName(nameTranslator.toFhirResource(name));
+		// everything below is read off the related person, a record of its own that a rule can refuse while
+		// allowing the relationship being rendered - the same shape as a practitioner's person. Marked
+		// withheld where there is an element to carry the reason; the repeating ones, and the identifier
+		// that is only the person's uuid, are left out
+		if (FhirMaskingUtils.isRefused(omrsRelatedPerson)) {
+			FhirMaskingUtils.maskValue(relatedPerson.getGenderElement());
+			FhirMaskingUtils.maskValue(relatedPerson.getBirthDateElement());
+		} else {
+			for (PersonName name : omrsRelatedPerson.getNames()) {
+				relatedPerson.addName(nameTranslator.toFhirResource(name));
+			}
+			
+			if (omrsRelatedPerson.getGender() != null) {
+				relatedPerson.setGender(genderTranslator.toFhirResource(omrsRelatedPerson.getGender()));
+			}
+			
+			relatedPerson.setBirthDateElement(birthDateTranslator.toFhirResource(omrsRelatedPerson));
+			
+			for (PersonAddress address : omrsRelatedPerson.getAddresses()) {
+				relatedPerson.addAddress(addressTranslator.toFhirResource(address));
+			}
+			
+			//identifier
+			Identifier relationshipIdentifier = new Identifier();
+			relationshipIdentifier.setSystem(FhirConstants.RELATED_PERSON);
+			relationshipIdentifier.setValue(FhirConstants.PERSON + "/" + omrsRelatedPerson.getUuid());
+			relatedPerson.addIdentifier(relationshipIdentifier);
 		}
-		
-		if (omrsRelatedPerson.getGender() != null) {
-			relatedPerson.setGender(genderTranslator.toFhirResource(omrsRelatedPerson.getGender()));
-		}
-		
-		relatedPerson.setBirthDateElement(birthDateTranslator.toFhirResource(omrsRelatedPerson));
-		
-		for (PersonAddress address : omrsRelatedPerson.getAddresses()) {
-			relatedPerson.addAddress(addressTranslator.toFhirResource(address));
-		}
-		
-		//identifier
-		Identifier relationshipIdentifier = new Identifier();
-		relationshipIdentifier.setSystem(FhirConstants.RELATED_PERSON);
-		relationshipIdentifier.setValue(FhirConstants.PERSON + "/" + omrsRelatedPerson.getUuid());
-		relatedPerson.addIdentifier(relationshipIdentifier);
 		
 		// Active
 		relatedPerson.setActive(relationship.getStartDate() == null

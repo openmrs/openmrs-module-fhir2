@@ -27,6 +27,7 @@ import org.openmrs.PatientProgram;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.EpisodeOfCareTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -73,6 +74,12 @@ public class EpisodeOfCareTranslatorImpl implements EpisodeOfCareTranslator {
 	private List<CodeableConcept> getType(PatientProgram patientProgram) {
 		if (patientProgram.getProgram() == null) {
 			return Collections.emptyList();
+		}
+		
+		// the concept is reached through the program, a record of its own that a rule can refuse while
+		// allowing this patient's enrolment in it
+		if (FhirMaskingUtils.isRefused(patientProgram.getProgram())) {
+			return Collections.singletonList(FhirMaskingUtils.maskedCodeableConcept());
 		}
 		
 		CodeableConcept codeableConcept = conceptTranslator.toFhirResource(patientProgram.getProgram().getConcept());

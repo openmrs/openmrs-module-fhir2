@@ -44,6 +44,7 @@ import org.openmrs.module.fhir2.api.translators.LocationTagTranslator;
 import org.openmrs.module.fhir2.api.translators.LocationTranslator;
 import org.openmrs.module.fhir2.api.translators.LocationTypeTranslator;
 import org.openmrs.module.fhir2.api.translators.TelecomTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -179,8 +180,9 @@ public class LocationTranslatorImpl implements LocationTranslator {
 		final Map<org.openmrs.Location, List<LocationAttribute>> contactPointAttributes = fhirLocationDao
 		        .getActiveAttributesByLocationsAndAttributeTypeUuid(locations, locationContactPointAttributeType);
 		
-		return contactPointAttributes.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-		    entry -> entry.getValue().stream().map(telecomTranslator::toFhirResource).collect(Collectors.toList())));
+		return contactPointAttributes.entrySet().stream()
+		        .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().stream()
+		                .map(telecomTranslator::toFhirResource).filter(Objects::nonNull).collect(Collectors.toList())));
 	}
 	
 	private Location toFhirResource(org.openmrs.Location openmrsLocation, LocationTranslatorContext context) {
@@ -225,6 +227,12 @@ public class LocationTranslatorImpl implements LocationTranslator {
 		
 		if (openmrsLocation.getTags() != null) {
 			for (LocationTag tag : openmrsLocation.getTags()) {
+				// the name and description are the tag's own, and a tag is a record a rule can refuse while
+				// allowing every location that carries it. Left out rather than marked withheld, since tags repeat
+				if (FhirMaskingUtils.isRefused(tag)) {
+					continue;
+				}
+				
 				fhirLocation.getMeta().addTag(FhirConstants.OPENMRS_FHIR_EXT_LOCATION_TAG, tag.getName(),
 				    tag.getDescription());
 			}

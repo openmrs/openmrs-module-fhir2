@@ -34,6 +34,7 @@ import org.openmrs.ConceptSource;
 import org.openmrs.module.fhir2.api.FhirConceptSourceService;
 import org.openmrs.module.fhir2.api.translators.ValueSetReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.ValueSetTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.module.fhir2.model.FhirConceptSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -86,6 +87,14 @@ public class ValueSetTranslatorImpl implements ValueSetTranslator {
 		
 		for (ConceptSet conceptSet : concept.getConceptSets()) {
 			Concept conceptSetMember = conceptSet.getConcept();
+			
+			// each member is a concept of its own, which a rule can refuse while allowing the set, and
+			// everything taken from one below - its uuid, its name, its mappings - is read off that concept.
+			// Left out rather than marked withheld: the include is a list of codes, and an entry with no code
+			// is not one. The masked reference the reference translator would give has no url to add either
+			if (FhirMaskingUtils.isRefused(conceptSetMember)) {
+				continue;
+			}
 			
 			if (conceptSetMember != null) {
 				// if it's a set, just add a reference to the concept uuid set

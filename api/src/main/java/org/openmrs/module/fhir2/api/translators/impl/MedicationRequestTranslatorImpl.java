@@ -110,7 +110,9 @@ public class MedicationRequestTranslatorImpl implements MedicationRequestTransla
 			medicationRequest.setMedication(medicationReferenceTranslator.toFhirResource(drugOrder.getDrug()));
 		} else {
 			CodeableConcept medicationConcept = conceptTranslator.toFhirResource(drugOrder.getConcept());
-			if (StringUtils.isNotBlank(drugOrder.getDrugNonCoded())) {
+			// not onto a mask: a withheld concept carrying a text would say the value was withheld and name it
+			// in the same element
+			if (StringUtils.isNotBlank(drugOrder.getDrugNonCoded()) && !FhirMaskingUtils.isMasked(medicationConcept)) {
 				medicationConcept.setText(drugOrder.getDrugNonCoded());
 			}
 			medicationRequest.setMedication(medicationConcept);

@@ -23,6 +23,7 @@ import org.fhir.ucum.UcumService;
 import org.hl7.fhir.r4.model.Coding;
 import org.openmrs.Concept;
 import org.openmrs.ConceptNumeric;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -48,6 +49,12 @@ public class ObservationQuantityCodingTranslatorImpl extends BaseCodingTranslato
 	public Coding toFhirResource(@Nonnull Concept concept) {
 		if (concept == null || !(concept instanceof ConceptNumeric)) {
 			return null;
+		}
+		
+		// the units below are the concept's own, and the fallback is its uuid, so neither can be read from
+		// a concept a rule refuses
+		if (FhirMaskingUtils.isRefused(concept)) {
+			return FhirMaskingUtils.maskedCoding();
 		}
 		
 		ConceptNumeric conceptNumeric = (ConceptNumeric) concept;

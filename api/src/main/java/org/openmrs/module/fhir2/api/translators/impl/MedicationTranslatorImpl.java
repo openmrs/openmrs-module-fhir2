@@ -34,6 +34,7 @@ import org.openmrs.DrugIngredient;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.MedicationTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -59,6 +60,12 @@ public class MedicationTranslatorImpl implements MedicationTranslator {
 		
 		if (drug.getIngredients() != null) {
 			for (DrugIngredient val : drug.getIngredients()) {
+				// an ingredient is a record of its own, which a rule can refuse while allowing the drug. Left out
+				// rather than marked withheld, since ingredients repeat
+				if (FhirMaskingUtils.isRefused(val)) {
+					continue;
+				}
+				
 				Medication.MedicationIngredientComponent ingredient = new Medication.MedicationIngredientComponent();
 				medication.addIngredient(ingredient.setItem(conceptTranslator.toFhirResource(val.getIngredient())));
 			}

@@ -26,6 +26,7 @@ import org.openmrs.VisitType;
 import org.openmrs.api.VisitService;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.translators.VisitTypeTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -40,6 +41,12 @@ public class VisitTypeTranslatorImpl implements VisitTypeTranslator<VisitType> {
 	public List<CodeableConcept> toFhirResource(@Nonnull VisitType visitType) {
 		if (visitType == null) {
 			return null;
+		}
+		
+		// as for an encounter type: the uuid and the name below are the visit type's own, and a rule can
+		// refuse it while allowing the visit
+		if (FhirMaskingUtils.isRefused(visitType)) {
+			return Collections.singletonList(FhirMaskingUtils.maskedCodeableConcept());
 		}
 		
 		CodeableConcept code = new CodeableConcept();

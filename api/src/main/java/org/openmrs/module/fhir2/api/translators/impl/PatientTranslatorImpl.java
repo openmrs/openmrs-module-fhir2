@@ -102,7 +102,11 @@ public class PatientTranslatorImpl implements PatientTranslator {
 		patient.setActive(!openmrsPatient.getVoided());
 		
 		for (PatientIdentifier identifier : openmrsPatient.getActiveIdentifiers()) {
-			patient.addIdentifier(identifierTranslator.toFhirResource(identifier));
+			// null where the identifier, or the type it is labelled with, is one a rule refuses
+			Identifier fhirIdentifier = identifierTranslator.toFhirResource(identifier);
+			if (fhirIdentifier != null) {
+				patient.addIdentifier(fhirIdentifier);
+			}
 		}
 		
 		for (PersonName name : openmrsPatient.getNames()) {
@@ -154,7 +158,7 @@ public class PatientTranslatorImpl implements PatientTranslator {
 		}
 		
 		return fhirPersonDao.getActiveAttributesByPersonAndAttributeTypeUuid(patient, personContactAttributeType).stream()
-		        .map(telecomTranslator::toFhirResource).collect(Collectors.toList());
+		        .map(telecomTranslator::toFhirResource).filter(Objects::nonNull).collect(Collectors.toList());
 	}
 	
 	@Override

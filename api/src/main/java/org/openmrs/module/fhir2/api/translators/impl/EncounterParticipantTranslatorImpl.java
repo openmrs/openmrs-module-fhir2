@@ -25,6 +25,7 @@ import org.openmrs.api.EncounterService;
 import org.openmrs.module.fhir2.api.FhirGlobalPropertyService;
 import org.openmrs.module.fhir2.api.dao.FhirPractitionerDao;
 import org.openmrs.module.fhir2.api.translators.EncounterParticipantTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -48,6 +49,13 @@ public class EncounterParticipantTranslatorImpl implements EncounterParticipantT
 	@Override
 	public Encounter.EncounterParticipantComponent toFhirResource(@Nonnull EncounterProvider encounterProvider) {
 		if (encounterProvider == null || encounterProvider.getVoided()) {
+			return null;
+		}
+		
+		// the participant row is a record of its own, which a rule can refuse while allowing both the
+		// encounter and the provider. Left out rather than marked withheld, since participants repeat and a
+		// component with no individual is not a participant
+		if (FhirMaskingUtils.isRefused(encounterProvider)) {
 			return null;
 		}
 		

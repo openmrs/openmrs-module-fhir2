@@ -175,7 +175,7 @@ public class PractitionerTranslatorProviderImpl implements PractitionerTranslato
 		
 		return fhirPractitionerDao
 		        .getActiveAttributesByPractitionerAndAttributeTypeUuid(provider, providerContactPointAttributeType).stream()
-		        .map(telecomTranslator::toFhirResource).collect(Collectors.toList());
+		        .map(telecomTranslator::toFhirResource).filter(Objects::nonNull).collect(Collectors.toList());
 	}
 	
 	@Override

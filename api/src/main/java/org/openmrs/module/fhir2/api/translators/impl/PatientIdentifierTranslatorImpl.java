@@ -30,6 +30,7 @@ import org.openmrs.module.fhir2.api.FhirPatientService;
 import org.openmrs.module.fhir2.api.dao.FhirLocationDao;
 import org.openmrs.module.fhir2.api.translators.LocationReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientIdentifierTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -58,6 +59,12 @@ public class PatientIdentifierTranslatorImpl implements PatientIdentifierTransla
 			return null;
 		}
 		
+		// an identifier is a record of its own, which a rule can refuse while allowing the patient it
+		// identifies. Left out rather than marked withheld, since identifiers repeat
+		if (FhirMaskingUtils.isRefused(identifier)) {
+			return null;
+		}
+		
 		Identifier patientIdentifier = new Identifier();
 		
 		patientIdentifier.setValue(identifier.getIdentifier()).setId(identifier.getUuid());
@@ -72,9 +79,15 @@ public class PatientIdentifierTranslatorImpl implements PatientIdentifierTransla
 		
 		if (identifier.getIdentifierType() != null) {
 			PatientIdentifierType identifierType = identifier.getIdentifierType();
-			patientIdentifier.setSystem(patientIdentifierSystemService.getUrlByPatientIdentifierType(identifierType));
-			patientIdentifier.setType(new CodeableConcept(new Coding().setCode(identifierType.getUuid()))
-			        .setText(getMetadataTranslation(identifierType)));
+			// the type is a record of its own again, and its uuid, its name and the system registered for it
+			// all come off it. The identifier's own value stays: it belongs to the patient
+			if (FhirMaskingUtils.isRefused(identifierType)) {
+				patientIdentifier.setType(FhirMaskingUtils.maskedCodeableConcept());
+			} else {
+				patientIdentifier.setSystem(patientIdentifierSystemService.getUrlByPatientIdentifierType(identifierType));
+				patientIdentifier.setType(new CodeableConcept(new Coding().setCode(identifierType.getUuid()))
+				        .setText(getMetadataTranslation(identifierType)));
+			}
 		}
 		
 		if (identifier.getLocation() != null) {

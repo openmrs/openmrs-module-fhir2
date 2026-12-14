@@ -16,6 +16,7 @@ import java.util.Set;
 import org.hl7.fhir.r4.model.Base;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DomainResource;
 import org.hl7.fhir.r4.model.Element;
 import org.hl7.fhir.r4.model.Property;
@@ -35,6 +36,23 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * not see from data that does not exist. The reference itself is not kept, because
  * {@link Authorize#MASKED_UUID_PREFIX} means a mask reports a substitute uuid that resolves to no
  * record - a reference built from one would be a dangling pointer.
+ * <p>
+ * The rule a translator has to follow: <strong>a value read off a record other than the one being
+ * rendered is withheld when a rule refuses that record</strong>, whether it arrives as a reference,
+ * a code or a plain value. Three shapes cover every case, and which one applies is decided by what
+ * there is to carry the reason, not by the type of the value:
+ * <ul>
+ * <li>a whole element - {@link #maskedReference()}, {@link #maskedCodeableConcept()},
+ * {@link #maskedCoding()};</li>
+ * <li>a single value whose holder stays - {@link #maskValue(Element)}, and
+ * {@link #maskDisplay(Reference)} for the one case a write cannot lose;</li>
+ * <li>a repeating element, which has nothing to hang a reason on, so the entry is left out.</li>
+ * </ul>
+ * A check belongs in whichever translator reads the related record, so that every caller inherits
+ * it from one place: {@code ConceptTranslatorImpl} for a concept,
+ * {@code ReferenceHandlingTranslator} for a reference, {@code EncounterTypeTranslatorImpl} for an
+ * encounter type. Only a value read inline, with no translator of its own to put it in, is checked
+ * at the join itself.
  */
 public final class FhirMaskingUtils {
 	
@@ -105,6 +123,18 @@ public final class FhirMaskingUtils {
 		codeableConcept.addExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI,
 		    new CodeType(FhirConstants.DATA_ABSENT_REASON_MASKED));
 		return codeableConcept;
+	}
+	
+	/**
+	 * A coding holding nothing but the reason it holds nothing, for the translators that build a
+	 * {@code Coding} straight from a concept rather than through {@code ConceptTranslator}: the code is
+	 * either the concept's uuid or one of its external mappings, and the display is its name.
+	 */
+	public static Coding maskedCoding() {
+		Coding coding = new Coding();
+		coding.addExtension(FhirConstants.DATA_ABSENT_REASON_EXTENSION_URI,
+		    new CodeType(FhirConstants.DATA_ABSENT_REASON_MASKED));
+		return coding;
 	}
 	
 	/**

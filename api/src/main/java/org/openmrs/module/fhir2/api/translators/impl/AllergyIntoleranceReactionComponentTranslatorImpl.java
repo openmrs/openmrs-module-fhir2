@@ -27,6 +27,7 @@ import org.openmrs.AllergyReaction;
 import org.openmrs.module.fhir2.api.translators.AllergyIntoleranceReactionComponentTranslator;
 import org.openmrs.module.fhir2.api.translators.AllergyIntoleranceSeverityTranslator;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -91,7 +92,9 @@ public class AllergyIntoleranceReactionComponentTranslatorImpl implements Allerg
 		
 		if (allergen.getCodedAllergen() != null) {
 			allergySubstance = conceptTranslator.toFhirResource(allergen.getCodedAllergen());
-			if (allergen.getNonCodedAllergen() != null) {
+			// as in AllergyIntoleranceTranslatorImpl: a withheld concept is not given a text to stand in for
+			// the name it just withheld
+			if (allergen.getNonCodedAllergen() != null && !FhirMaskingUtils.isMasked(allergySubstance)) {
 				allergySubstance.setText(allergen.getNonCodedAllergen());
 			}
 		}
@@ -104,9 +107,15 @@ public class AllergyIntoleranceReactionComponentTranslatorImpl implements Allerg
 		
 		if (reactions != null) {
 			for (AllergyReaction reaction : reactions) {
+				// a reaction is a record of its own, which a rule can refuse while allowing the allergy. Left out
+				// rather than marked withheld, since manifestations repeat
+				if (FhirMaskingUtils.isRefused(reaction)) {
+					continue;
+				}
+				
 				if (reaction.getReaction() != null) {
 					CodeableConcept manifestation = conceptTranslator.toFhirResource(reaction.getReaction());
-					if (reaction.getReactionNonCoded() != null) {
+					if (reaction.getReactionNonCoded() != null && !FhirMaskingUtils.isMasked(manifestation)) {
 						manifestation.setText(reaction.getReactionNonCoded());
 					}
 					manifestations.add(manifestation);

@@ -20,6 +20,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -30,29 +31,46 @@ import ca.uhn.fhir.rest.server.exceptions.ForbiddenOperationException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.DiagnosticReport;
+import org.hl7.fhir.r4.model.Identifier;
+import org.hl7.fhir.r4.model.Observation;
+import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.Reference;
+import org.hl7.fhir.r4.model.ValueSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openmrs.Concept;
+import org.openmrs.ConceptNumeric;
 import org.openmrs.Encounter;
+import org.openmrs.EncounterType;
 import org.openmrs.Location;
+import org.openmrs.Obs;
+import org.openmrs.PatientIdentifier;
+import org.openmrs.PatientIdentifierType;
 import org.openmrs.Person;
 import org.openmrs.Provider;
+import org.openmrs.Relationship;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.fhir2.BaseFhirContextSensitiveTest;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirEncounterService;
+import org.openmrs.module.fhir2.api.FhirObservationService;
 import org.openmrs.module.fhir2.api.FhirPatientService;
 import org.openmrs.module.fhir2.api.FhirPractitionerService;
+import org.openmrs.module.fhir2.api.FhirRelatedPersonService;
 import org.openmrs.module.fhir2.api.dao.FhirPatientDao;
 import org.openmrs.module.fhir2.api.search.SearchQuery;
 import org.openmrs.module.fhir2.api.search.SearchQueryInclude;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
+import org.openmrs.module.fhir2.api.translators.DiagnosticReportTranslator;
+import org.openmrs.module.fhir2.api.translators.ObservationReferenceRangeTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientTranslator;
+import org.openmrs.module.fhir2.api.translators.ValueSetTranslator;
 import org.openmrs.module.fhir2.api.translators.impl.ReferenceHandlingTranslator;
 import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
+import org.openmrs.module.fhir2.model.FhirDiagnosticReport;
 import org.openmrs.security.AuthorizationRules;
 import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +83,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTest {
 	
 	private static final String PATIENT_UUID = "da7f524f-27ce-4bb2-86d6-6d1d05312bd5"; // patient 2, standard test dataset
+	
+	private static final String RELATIONSHIP_UUID = "c18717dd-5d78-4a0e-84fc-ee62c5f0676a"; // person 502 to patient 2
+	
+	private static final String OBS_UUID = "39fb7f47-e80a-4056-9285-bd798be13c63"; // 50.0 kg, concept 5089
+	
+	private static final String NUMERIC_CONCEPT_UUID = "c607c80f-1ea9-4da3-bb88-6276ce8868dd"; // WEIGHT (KG)
+	
+	private static final int NUMERIC_CONCEPT_ID = 5089; // the same concept, for getConceptNumeric
+	
+	private static final String CONCEPT_SET_UUID = "0f97e14e-cdc2-49ac-9255-b5126f8a5147"; // concept 23, a set
+	
+	private static final String SET_MEMBER_CONCEPT_UUID = "0dde1358-7fcf-4341-a330-f119241a46e8"; // concept 18, in it
 	
 	private static final int START_INDEX = 0;
 	
@@ -83,7 +113,22 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	private FhirPractitionerService practitionerService;
 	
 	@Autowired
+	private FhirRelatedPersonService relatedPersonService;
+	
+	@Autowired
+	private FhirObservationService observationService;
+	
+	@Autowired
 	private ConceptTranslator conceptTranslator;
+	
+	@Autowired
+	private DiagnosticReportTranslator diagnosticReportTranslator;
+	
+	@Autowired
+	private ValueSetTranslator valueSetTranslator;
+	
+	@Autowired
+	private ObservationReferenceRangeTranslator referenceRangeTranslator;
 	
 	@Autowired
 	private PatientTranslator patientTranslator;
@@ -107,6 +152,14 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	
 	private MaskingTestRule providerRule;
 	
+	private MaskingTestRule obsRule;
+	
+	private MaskingTestRule encounterTypeRule;
+	
+	private MaskingTestRule identifierRule;
+	
+	private MaskingTestRule identifierTypeRule;
+	
 	@BeforeEach
 	public void registerRules() {
 		patientRule = new MaskingTestRule(org.openmrs.Patient.class, null);
@@ -114,14 +167,20 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		conceptRule = new MaskingTestRule(Concept.class, null);
 		locationRule = new MaskingTestRule(Location.class, null);
 		providerRule = new MaskingTestRule(Provider.class, null);
-		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule);
+		obsRule = new MaskingTestRule(Obs.class, null);
+		encounterTypeRule = new MaskingTestRule(EncounterType.class, null);
+		identifierRule = new MaskingTestRule(PatientIdentifier.class, null);
+		identifierTypeRule = new MaskingTestRule(PatientIdentifierType.class, null);
+		AuthorizationRules.register(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule, obsRule,
+		    encounterTypeRule, identifierRule, identifierTypeRule);
 	}
 	
 	@AfterEach
 	public void unregisterRules() {
 		// the evaluator is a singleton of the context the whole suite shares, so a rule left behind is a
 		// rule every later test in the JVM has
-		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule);
+		AuthorizationRules.unregister(evaluator, patientRule, personRule, conceptRule, locationRule, providerRule, obsRule,
+		    encounterTypeRule, identifierRule, identifierTypeRule);
 	}
 	
 	@Test
@@ -386,6 +445,210 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		IBundleProvider allowed = searchQuery.getQueryResults(theParams, patientDao, patientTranslator, searchQueryInclude);
 		
 		assertThat(getResources(allowed).size(), is(1));
+	}
+	
+	/**
+	 * The same derived-values case as the practitioner above, on the other resource built out of a
+	 * person it does not own: a {@code RelatedPerson} is a {@code Relationship}, and its name, gender,
+	 * birth date, address and identifier are all read off the person on the other end of it.
+	 */
+	@Test
+	public void get_shouldWithholdWhatARelatedPersonReadsOffARefusedPerson() {
+		Relationship relationship = Context.getPersonService().getRelationshipByUuid(RELATIONSHIP_UUID);
+		assertThat(relationship, is(notNullValue()));
+		assertThat(relationship.getPersonA().getNames(), is(not(org.hamcrest.Matchers.empty())));
+		
+		personRule.deniedUuid = relationship.getPersonA().getUuid();
+		
+		org.hl7.fhir.r4.model.RelatedPerson withheld = relatedPersonService.get(RELATIONSHIP_UUID);
+		
+		// the relationship itself was never refused, so the resource is still served
+		assertThat(withheld.getIdElement().getIdPart(), equalTo(RELATIONSHIP_UUID));
+		assertThat(withheld.getName(), is(org.hamcrest.Matchers.empty()));
+		assertThat(withheld.getAddress(), is(org.hamcrest.Matchers.empty()));
+		// the identifier is the person's own uuid, so it goes with the rest
+		assertThat(withheld.getIdentifier(), is(org.hamcrest.Matchers.empty()));
+		assertThat(FhirMaskingUtils.isMasked(withheld.getGenderElement()), is(true));
+		assertThat(FhirMaskingUtils.isMasked(withheld.getBirthDateElement()), is(true));
+		
+		personRule.deniedUuid = null;
+		
+		org.hl7.fhir.r4.model.RelatedPerson unmasked = relatedPersonService.get(RELATIONSHIP_UUID);
+		
+		assertThat(unmasked.getName(), is(not(org.hamcrest.Matchers.empty())));
+		assertThat(unmasked.getIdentifier(), is(not(org.hamcrest.Matchers.empty())));
+		assertThat(FhirMaskingUtils.containsMask(unmasked), is(false));
+	}
+	
+	/**
+	 * {@code DiagnosticReport.result}, which the first pass of this work left out: each result is an
+	 * obs of its own, and a rule can refuse one while allowing the report. The reference is withheld
+	 * whole rather than dropped, because a repeating reference can carry the reason itself.
+	 */
+	@Test
+	public void toFhirResource_shouldWithholdADiagnosticReportResultForARefusedObs() {
+		Obs obs = Context.getObsService().getObsByUuid(OBS_UUID);
+		assertThat(obs, is(notNullValue()));
+		
+		FhirDiagnosticReport report = new FhirDiagnosticReport();
+		report.setUuid("5b4b1b2a-1f62-4f4d-b0cd-0cd6e6a4b8da");
+		report.setResults(Collections.singleton(obs));
+		
+		obsRule.deniedUuid = OBS_UUID;
+		
+		DiagnosticReport withheld = diagnosticReportTranslator.toFhirResource(report);
+		
+		assertThat(withheld.getResult(), is(iterableWithSize(1)));
+		assertThat(FhirMaskingUtils.isMasked(withheld.getResultFirstRep()), is(true));
+		assertThat(withheld.getResultFirstRep().getReference(), is(nullValue()));
+		
+		obsRule.deniedUuid = null;
+		
+		DiagnosticReport unmasked = diagnosticReportTranslator.toFhirResource(report);
+		
+		assertThat(unmasked.getResultFirstRep().getReference(), equalTo(FhirConstants.OBSERVATION + "/" + obs.getUuid()));
+	}
+	
+	/**
+	 * The values an observation reads off its concept rather than off itself, here the unit. The
+	 * measurement stays - it belongs to the obs, which was not refused - and the code beside it is
+	 * already withheld by the concept translator.
+	 * <p>
+	 * The category, which is read off the concept's class, is not asserted here: the mapping table it
+	 * comes from has no rows in a context-sensitive test, so the category is absent either way and an
+	 * assertion on it would pass whatever the translator did.
+	 */
+	@Test
+	public void get_shouldWithholdWhatAnObservationReadsOffARefusedConcept() {
+		conceptRule.deniedUuid = NUMERIC_CONCEPT_UUID;
+		
+		Observation withheld = observationService.get(OBS_UUID);
+		
+		assertThat(FhirMaskingUtils.isMasked(withheld.getCode()), is(true));
+		
+		Quantity withheldValue = withheld.getValueQuantity();
+		assertThat(withheldValue.getValue().doubleValue(), equalTo(50.0));
+		assertThat(withheldValue.getUnit(), is(nullValue()));
+		assertThat(FhirMaskingUtils.isMasked(withheldValue.getUnitElement()), is(true));
+		
+		conceptRule.deniedUuid = null;
+		
+		Observation unmasked = observationService.get(OBS_UUID);
+		
+		assertThat(FhirMaskingUtils.containsMask(unmasked), is(false));
+		assertThat(unmasked.getValueQuantity().getUnit(), equalTo("kg"));
+	}
+	
+	/**
+	 * The reference ranges, which are the concept's own bounds rather than the observation's. Tested on
+	 * the translator with an obs carrying no range of its own, since an obs that has one overrides the
+	 * concept's and keeps it - a range the obs owns is not something a rule about the concept can take.
+	 */
+	@Test
+	public void toFhirResource_shouldWithholdTheReferenceRangesOfARefusedConcept() {
+		ConceptNumeric concept = Context.getConceptService().getConceptNumeric(NUMERIC_CONCEPT_ID);
+		assertThat(concept.getUuid(), equalTo(NUMERIC_CONCEPT_UUID));
+		
+		Obs obs = new Obs();
+		obs.setConcept(concept);
+		obs.setValueNumeric(50.0);
+		
+		conceptRule.deniedUuid = NUMERIC_CONCEPT_UUID;
+		
+		assertThat(referenceRangeTranslator.toFhirResource(obs), is(org.hamcrest.Matchers.empty()));
+		
+		conceptRule.deniedUuid = null;
+		
+		assertThat(referenceRangeTranslator.toFhirResource(obs), is(not(org.hamcrest.Matchers.empty())));
+	}
+	
+	/**
+	 * An encounter type is a record of its own, and the type element is nothing but its uuid and its
+	 * name.
+	 */
+	@Test
+	public void get_shouldWithholdARefusedEncounterTypeOnAnEncounter() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		Encounter encounter = Context.getEncounterService().getEncountersByPatient(patient).get(0);
+		assertThat(encounter.getEncounterType(), is(notNullValue()));
+		
+		encounterTypeRule.deniedUuid = encounter.getEncounterType().getUuid();
+		
+		org.hl7.fhir.r4.model.Encounter withheld = encounterService.get(encounter.getUuid());
+		
+		assertThat(withheld.getType(), is(iterableWithSize(1)));
+		assertThat(FhirMaskingUtils.isMasked(withheld.getTypeFirstRep()), is(true));
+		assertThat(withheld.getTypeFirstRep().getCoding(), is(org.hamcrest.Matchers.empty()));
+		
+		encounterTypeRule.deniedUuid = null;
+		
+		assertThat(encounterService.get(encounter.getUuid()).getTypeFirstRep().getCoding(),
+		    is(not(org.hamcrest.Matchers.empty())));
+	}
+	
+	/**
+	 * Two records behind one element: the identifier, whose value belongs to the patient, and the type
+	 * it is labelled with, whose name and system belong to the type. Refusing the type withholds the
+	 * label and keeps the identifier; refusing the identifier leaves it out, since identifiers repeat.
+	 */
+	@Test
+	public void get_shouldWithholdARefusedIdentifierTypeAndLeaveARefusedIdentifierOut() {
+		org.openmrs.Patient patient = Context.getPatientService().getPatientByUuid(PATIENT_UUID);
+		PatientIdentifier identifier = patient.getActiveIdentifiers().get(0);
+		int identifierCount = patient.getActiveIdentifiers().size();
+		
+		identifierTypeRule.deniedUuid = identifier.getIdentifierType().getUuid();
+		
+		org.hl7.fhir.r4.model.Patient withheldType = patientService.get(PATIENT_UUID);
+		Identifier labelled = withheldType.getIdentifier().stream()
+		        .filter(candidate -> identifier.getIdentifier().equals(candidate.getValue())).findFirst().orElse(null);
+		
+		assertThat(labelled, is(notNullValue()));
+		assertThat(FhirMaskingUtils.isMasked(labelled.getType()), is(true));
+		assertThat(labelled.getSystem(), is(nullValue()));
+		// the identifier it labels was never refused, so the value a client needs to find the patient stays
+		assertThat(labelled.getValue(), equalTo(identifier.getIdentifier()));
+		
+		identifierTypeRule.deniedUuid = null;
+		identifierRule.deniedUuid = identifier.getUuid();
+		
+		org.hl7.fhir.r4.model.Patient withheldIdentifier = patientService.get(PATIENT_UUID);
+		
+		assertThat(withheldIdentifier.getIdentifier(), is(iterableWithSize(identifierCount - 1)));
+		assertThat(withheldIdentifier.getIdentifier().stream().map(Identifier::getValue).collect(Collectors.toList()),
+		    not(org.hamcrest.Matchers.hasItem(identifier.getIdentifier())));
+		
+		identifierRule.deniedUuid = null;
+		
+		assertThat(patientService.get(PATIENT_UUID).getIdentifier(), is(iterableWithSize(identifierCount)));
+	}
+	
+	/**
+	 * A value set is a list of codes read off other concepts - their uuids, their names and their
+	 * mappings - so a refused member is left out of it. There is nothing to mark withheld: an entry
+	 * with no code is not a member.
+	 */
+	@Test
+	public void toFhirResource_shouldLeaveARefusedConceptOutOfAValueSet() {
+		Concept set = Context.getConceptService().getConceptByUuid(CONCEPT_SET_UUID);
+		assertThat(set, is(notNullValue()));
+		assertThat(set.getSet(), is(true));
+		
+		conceptRule.deniedUuid = SET_MEMBER_CONCEPT_UUID;
+		
+		ValueSet withheld = valueSetTranslator.toFhirResource(set);
+		
+		assertThat(codesIn(withheld), not(org.hamcrest.Matchers.hasItem(SET_MEMBER_CONCEPT_UUID)));
+		assertThat(codesIn(withheld), is(not(org.hamcrest.Matchers.empty())));
+		
+		conceptRule.deniedUuid = null;
+		
+		assertThat(codesIn(valueSetTranslator.toFhirResource(set)), org.hamcrest.Matchers.hasItem(SET_MEMBER_CONCEPT_UUID));
+	}
+	
+	private List<String> codesIn(ValueSet valueSet) {
+		return valueSet.getCompose().getInclude().stream().flatMap(include -> include.getConcept().stream())
+		        .map(ValueSet.ConceptReferenceComponent::getCode).collect(Collectors.toList());
 	}
 	
 	private List<IBaseResource> getResources(IBundleProvider results) {

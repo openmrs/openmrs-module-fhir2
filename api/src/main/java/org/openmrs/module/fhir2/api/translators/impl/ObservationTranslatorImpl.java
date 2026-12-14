@@ -23,6 +23,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.proxy.HibernateProxy;
+import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Reference;
 import org.openmrs.Concept;
@@ -45,6 +46,7 @@ import org.openmrs.module.fhir2.api.translators.ObservationStatusTranslator;
 import org.openmrs.module.fhir2.api.translators.ObservationTranslator;
 import org.openmrs.module.fhir2.api.translators.ObservationValueTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -116,8 +118,15 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 			}
 		}
 		
-		obs.setCode(conceptTranslator.toFhirResource(observation.getConcept()));
-		obs.addCategory(categoryTranslator.toFhirResource(observation.getConcept()));
+		CodeableConcept code = conceptTranslator.toFhirResource(observation.getConcept());
+		obs.setCode(code);
+		
+		// the category comes off the concept's class, and the category translator caches it by concept for
+		// every user, so the refusal is answered here instead: a mask written to that cache would be served
+		// to someone allowed to read the concept
+		if (!FhirMaskingUtils.isMasked(code)) {
+			obs.addCategory(categoryTranslator.toFhirResource(observation.getConcept()));
+		}
 		
 		if (observation.isObsGrouping()) {
 			for (Obs groupObs : observation.getGroupMembers()) {
