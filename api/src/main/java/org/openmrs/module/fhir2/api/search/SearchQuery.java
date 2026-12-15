@@ -20,6 +20,7 @@ import org.openmrs.module.fhir2.api.FhirGlobalPropertyService;
 import org.openmrs.module.fhir2.api.dao.FhirDao;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
 import org.openmrs.module.fhir2.api.translators.OpenmrsFhirTranslator;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +36,9 @@ public class SearchQuery<T extends OpenmrsObject & Auditable, U extends IBaseRes
 	@Setter(onMethod_ = @Autowired)
 	private FhirGlobalPropertyService globalPropertyService;
 	
+	@Setter(onMethod_ = @Autowired)
+	private FhirRequestContext fhirRequestContext;
+	
 	/**
 	 * Gets query results
 	 *
@@ -47,14 +51,14 @@ public class SearchQuery<T extends OpenmrsObject & Auditable, U extends IBaseRes
 	 */
 	public IBundleProvider getQueryResults(SearchParameterMap theParams, O dao, V translator, W searchQueryInclude) {
 		if (!theParams.getParameters(FhirConstants.EVERYTHING_SEARCH_HANDLER).isEmpty()) {
-			SimpleBundleProvider result = new SimpleBundleProvider(
-			        new SearchQueryBundleProvider<>(theParams, dao, translator, globalPropertyService, searchQueryInclude)
-			                .getAllResources());
+			SimpleBundleProvider result = new SimpleBundleProvider(new SearchQueryBundleProvider<>(theParams, dao,
+			        translator, globalPropertyService, searchQueryInclude, fhirRequestContext).getAllResources());
 			
 			result.setPreferredPageSize(result.size());
 			return result;
 		}
 		
-		return new SearchQueryBundleProvider<>(theParams, dao, translator, globalPropertyService, searchQueryInclude);
+		return new SearchQueryBundleProvider<>(theParams, dao, translator, globalPropertyService, searchQueryInclude,
+		        fhirRequestContext);
 	}
 }

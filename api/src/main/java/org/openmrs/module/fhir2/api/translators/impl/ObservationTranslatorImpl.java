@@ -45,6 +45,7 @@ import org.openmrs.module.fhir2.api.translators.ObservationStatusTranslator;
 import org.openmrs.module.fhir2.api.translators.ObservationTranslator;
 import org.openmrs.module.fhir2.api.translators.ObservationValueTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -95,6 +96,10 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 	@Setter(value = PROTECTED, onMethod_ = @Autowired)
 	private ObservationEffectiveDatetimeTranslator datetimeTranslator;
 	
+	@Getter(PROTECTED)
+	@Setter(value = PROTECTED, onMethod_ = @Autowired)
+	private FhirRequestContext fhirRequestContext;
+	
 	@Override
 	public Observation toFhirResource(@Nonnull Obs observation) {
 		notNull(observation, "The Obs object should not be null");
@@ -103,10 +108,12 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 		obs.setId(observation.getUuid());
 		obs.setStatus(observationStatusTranslator.toFhirResource(observation));
 		
-		obs.setEncounter(encounterReferenceTranslator.toFhirResource(observation.getEncounter()));
+		if (isRequested("encounter")) {
+			obs.setEncounter(encounterReferenceTranslator.toFhirResource(observation.getEncounter()));
+		}
 		
 		Person obsPerson = observation.getPerson();
-		if (obsPerson != null) {
+		if (obsPerson != null && isRequested("subject")) {
 			if (obsPerson instanceof HibernateProxy) {
 				obsPerson = HibernateUtil.getRealObjectFromProxy(obsPerson);
 			}
@@ -116,10 +123,15 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 			}
 		}
 		
-		obs.setCode(conceptTranslator.toFhirResource(observation.getConcept()));
-		obs.addCategory(categoryTranslator.toFhirResource(observation.getConcept()));
+		if (isRequested("code")) {
+			obs.setCode(conceptTranslator.toFhirResource(observation.getConcept()));
+		}
 		
-		if (observation.isObsGrouping()) {
+		if (isRequested("category")) {
+			obs.addCategory(categoryTranslator.toFhirResource(observation.getConcept()));
+		}
+		
+		if (observation.isObsGrouping() && isRequested("hasMember")) {
 			for (Obs groupObs : observation.getGroupMembers()) {
 				if (!groupObs.getVoided()) {
 					obs.addHasMember(observationReferenceTranslator.toFhirResource(groupObs));
@@ -127,11 +139,15 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 			}
 		}
 		
-		obs.setValue(observationValueTranslator.toFhirResource(observation));
+		if (isRequested("value")) {
+			obs.setValue(observationValueTranslator.toFhirResource(observation));
+		}
 		
-		obs.addInterpretation(interpretationTranslator.toFhirResource(observation));
+		if (isRequested("interpretation")) {
+			obs.addInterpretation(interpretationTranslator.toFhirResource(observation));
+		}
 		
-		if (observation.getValueNumeric() != null) {
+		if (observation.getValueNumeric() != null && isRequested("referenceRange")) {
 			Concept concept = observation.getConcept();
 			if (concept instanceof ConceptNumeric) {
 				obs.setReferenceRange(referenceRangeTranslator.toFhirResource(observation));
@@ -145,7 +161,10 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 		
 		obs.setIssued(observation.getDateCreated());
 		obs.setEffective(datetimeTranslator.toFhirResource(observation));
-		obs.addBasedOn(basedOnReferenceTranslator.toFhirResource(observation.getOrder()));
+		
+		if (isRequested("basedOn")) {
+			obs.addBasedOn(basedOnReferenceTranslator.toFhirResource(observation.getOrder()));
+		}
 		
 		obs.getMeta().setLastUpdated(getLastUpdated(observation));
 		obs.getMeta().setVersionId(getVersionId(observation));
@@ -188,5 +207,10 @@ public class ObservationTranslatorImpl implements ObservationTranslator {
 		}
 		
 		return existingObs;
+	}
+	
+	/** Without a request context, e.g. when built outside Spring, every element is requested. */
+	private boolean isRequested(String elementName) {
+		return fhirRequestContext == null || fhirRequestContext.isElementRequested("Observation", elementName);
 	}
 }

@@ -58,7 +58,7 @@ import org.openmrs.module.fhir2.api.FhirGlobalPropertyService;
 import org.openmrs.module.fhir2.api.handler.FhirResourceHandler;
 import org.openmrs.module.fhir2.api.search.CompositeBundleProvider;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
-import org.openmrs.module.fhir2.api.util.ProfileRoutingContext;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -709,7 +709,7 @@ public class BaseCompositeFhirServiceTest {
 		IBundleProvider primaryBundle = emptyBundle();
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		
-		service.setProfileRoutingContext(contextRequesting(PROFILE_PRIMARY));
+		service.setFhirRequestContext(contextRequesting(PROFILE_PRIMARY));
 		
 		service.exposedSearch(new SearchParameterMap());
 		
@@ -728,9 +728,9 @@ public class BaseCompositeFhirServiceTest {
 		IBundleProvider secondaryBundle = emptyBundle();
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		when(secondaryHandler.search(any())).thenReturn(secondaryBundle);
-		ProfileRoutingContext context = new ProfileRoutingContext();
+		FhirRequestContext context = new FhirRequestContext();
 		context.setRequestedProfiles("Location", Collections.singletonList(PROFILE_PRIMARY));
-		service.setProfileRoutingContext(context);
+		service.setFhirRequestContext(context);
 		
 		// when
 		service.exposedSearch(new SearchParameterMap());
@@ -746,7 +746,7 @@ public class BaseCompositeFhirServiceTest {
 		IBundleProvider primaryBundle = emptyBundle();
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		
-		service.setProfileRoutingContext(contextRequesting(PROFILE_PRIMARY));
+		service.setFhirRequestContext(contextRequesting(PROFILE_PRIMARY));
 		
 		service.exposedSearch(new SearchParameterMap());
 		
@@ -763,7 +763,7 @@ public class BaseCompositeFhirServiceTest {
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		when(secondaryHandler.search(any())).thenReturn(secondaryBundle);
 		
-		service.setProfileRoutingContext(contextRequesting(PROFILE_PRIMARY, PROFILE_SECONDARY));
+		service.setFhirRequestContext(contextRequesting(PROFILE_PRIMARY, PROFILE_SECONDARY));
 		
 		service.exposedSearch(new SearchParameterMap());
 		
@@ -780,7 +780,7 @@ public class BaseCompositeFhirServiceTest {
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		when(secondaryHandler.search(any())).thenReturn(secondaryBundle);
 		
-		service.setProfileRoutingContext(
+		service.setFhirRequestContext(
 		    contextRequesting("http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter"));
 		
 		service.exposedSearch(new SearchParameterMap());
@@ -795,7 +795,7 @@ public class BaseCompositeFhirServiceTest {
 		IBundleProvider secondaryBundle = emptyBundle();
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		when(secondaryHandler.search(any())).thenReturn(secondaryBundle);
-		service.setProfileRoutingContext(new ProfileRoutingContext());
+		service.setFhirRequestContext(new FhirRequestContext());
 		
 		service.exposedSearch(new SearchParameterMap());
 		
@@ -812,7 +812,7 @@ public class BaseCompositeFhirServiceTest {
 		when(primaryBundle.getResources(anyInt(), anyInt())).thenReturn(Collections.singletonList((IBaseResource) raw));
 		when(primaryHandler.search(any())).thenReturn(primaryBundle);
 		
-		service.setProfileRoutingContext(contextRequesting(PROFILE_PRIMARY));
+		service.setFhirRequestContext(contextRequesting(PROFILE_PRIMARY));
 		
 		IBundleProvider result = service.exposedSearch(new SearchParameterMap());
 		List<IBaseResource> page = result.getResources(0, 10);
@@ -922,8 +922,8 @@ public class BaseCompositeFhirServiceTest {
 		return e.getMeta().getProfile().stream().map(p -> p.getValue()).collect(Collectors.toList());
 	}
 	
-	private static ProfileRoutingContext contextRequesting(String... profileUrls) {
-		ProfileRoutingContext context = new ProfileRoutingContext();
+	private static FhirRequestContext contextRequesting(String... profileUrls) {
+		FhirRequestContext context = new FhirRequestContext();
 		context.setRequestedProfiles("Encounter", Arrays.asList(profileUrls));
 		return context;
 	}
@@ -978,8 +978,8 @@ public class BaseCompositeFhirServiceTest {
 		}
 		
 		@Bean
-		ProfileRoutingContext profileRoutingContext() {
-			return new ProfileRoutingContext();
+		FhirRequestContext fhirRequestContext() {
+			return new FhirRequestContext();
 		}
 		
 		@Bean

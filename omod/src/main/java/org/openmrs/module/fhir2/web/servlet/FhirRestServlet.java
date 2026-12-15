@@ -57,8 +57,8 @@ import org.openmrs.module.fhir2.api.spi.ModuleLifecycleListener;
 import org.openmrs.module.fhir2.narrative.OpenmrsThymeleafNarrativeGenerator;
 import org.openmrs.module.fhir2.web.authentication.RequireAuthenticationInterceptor;
 import org.openmrs.module.fhir2.web.util.DisableCacheInterceptor;
+import org.openmrs.module.fhir2.web.util.FhirRequestContextInterceptor;
 import org.openmrs.module.fhir2.web.util.NarrativeUtils;
-import org.openmrs.module.fhir2.web.util.ProfileRoutingInterceptor;
 import org.openmrs.module.fhir2.web.util.SummaryInterceptor;
 import org.openmrs.module.fhir2.web.util.SupportMergePatchInterceptor;
 import org.openmrs.util.OpenmrsClassLoader;
@@ -88,7 +88,7 @@ public class FhirRestServlet extends RestfulServer implements ModuleLifecycleLis
 	private LoggingInterceptor loggingInterceptor;
 	
 	@Setter(value = AccessLevel.PUBLIC, onMethod_ = { @Autowired })
-	private ProfileRoutingInterceptor profileRoutingInterceptor;
+	private FhirRequestContextInterceptor fhirRequestContextInterceptor;
 	
 	private boolean started = false;
 	
@@ -209,7 +209,7 @@ public class FhirRestServlet extends RestfulServer implements ModuleLifecycleLis
 			// registration order
 			for (Object interceptor : Arrays.asList(new RequireAuthenticationInterceptor(), loggingInterceptor,
 			    new DisableCacheInterceptor(), new SummaryInterceptor(), new SupportMergePatchInterceptor(),
-			    profileRoutingInterceptor)) {
+			    fhirRequestContextInterceptor)) {
 				registerInterceptor(interceptor);
 				current.add(interceptor);
 			}
@@ -397,7 +397,7 @@ public class FhirRestServlet extends RestfulServer implements ModuleLifecycleLis
 				        .collect(Collectors.toList()));
 				
 				setLoggingInterceptor(ctx.getBean("hapiLoggingInterceptor", LoggingInterceptor.class));
-				setProfileRoutingInterceptor(ctx.getBean(ProfileRoutingInterceptor.class));
+				setFhirRequestContextInterceptor(ctx.getBean(FhirRequestContextInterceptor.class));
 				setAdministrationService(ctx.getBean("adminService", AdministrationService.class));
 				setGlobalPropertyService(ctx.getBean(FhirGlobalPropertyService.class));
 				setServerAddressStrategy(ctx.getBean(IServerAddressStrategy.class));

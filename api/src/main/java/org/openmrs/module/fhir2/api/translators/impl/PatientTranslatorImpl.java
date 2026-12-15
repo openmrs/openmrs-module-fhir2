@@ -51,6 +51,7 @@ import org.openmrs.module.fhir2.api.translators.PersonAddressTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonAttributeTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonNameTranslator;
 import org.openmrs.module.fhir2.api.translators.TelecomTranslator;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.openmrs.util.PrivilegeConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -95,6 +96,10 @@ public class PatientTranslatorImpl implements PatientTranslator {
 	@Setter(value = PROTECTED, onMethod_ = @Autowired)
 	private PersonAttributeTranslator personAttributeTranslator;
 	
+	@Getter(PROTECTED)
+	@Setter(value = PROTECTED, onMethod_ = @Autowired)
+	private FhirRequestContext fhirRequestContext;
+	
 	@Override
 	public Patient toFhirResource(@Nonnull org.openmrs.Patient openmrsPatient) {
 		notNull(openmrsPatient, "The Openmrs Patient object should not be null");
@@ -103,12 +108,16 @@ public class PatientTranslatorImpl implements PatientTranslator {
 		patient.setId(openmrsPatient.getUuid());
 		patient.setActive(!openmrsPatient.getVoided());
 		
-		for (PatientIdentifier identifier : openmrsPatient.getActiveIdentifiers()) {
-			patient.addIdentifier(identifierTranslator.toFhirResource(identifier));
+		if (isRequested("identifier")) {
+			for (PatientIdentifier identifier : openmrsPatient.getActiveIdentifiers()) {
+				patient.addIdentifier(identifierTranslator.toFhirResource(identifier));
+			}
 		}
 		
-		for (PersonName name : openmrsPatient.getNames()) {
-			patient.addName(nameTranslator.toFhirResource(name));
+		if (isRequested("name")) {
+			for (PersonName name : openmrsPatient.getNames()) {
+				patient.addName(nameTranslator.toFhirResource(name));
+			}
 		}
 		
 		if (openmrsPatient.getGender() != null) {
@@ -127,20 +136,26 @@ public class PatientTranslatorImpl implements PatientTranslator {
 			patient.setDeceased(new BooleanType(false));
 		}
 		
-		for (PersonAddress address : openmrsPatient.getAddresses()) {
-			patient.addAddress(addressTranslator.toFhirResource(address));
-		}
-		
-		Set<PersonAttribute> attributeSet = openmrsPatient.getAttributes();
-		
-		for (PersonAttribute personAttribute : attributeSet) {
-			Extension personAttributeExtension = personAttributeTranslator.toFhirResource(personAttribute);
-			if (personAttributeExtension != null) {
-				patient.addExtension(personAttributeExtension);
+		if (isRequested("address")) {
+			for (PersonAddress address : openmrsPatient.getAddresses()) {
+				patient.addAddress(addressTranslator.toFhirResource(address));
 			}
 		}
 		
-		patient.setTelecom(getPatientContactDetails(openmrsPatient));
+		if (isRequested("extension")) {
+			Set<PersonAttribute> attributeSet = openmrsPatient.getAttributes();
+			
+			for (PersonAttribute personAttribute : attributeSet) {
+				Extension personAttributeExtension = personAttributeTranslator.toFhirResource(personAttribute);
+				if (personAttributeExtension != null) {
+					patient.addExtension(personAttributeExtension);
+				}
+			}
+		}
+		
+		if (isRequested("telecom")) {
+			patient.setTelecom(getPatientContactDetails(openmrsPatient));
+		}
 		patient.getMeta().setLastUpdated(getLastUpdated(openmrsPatient));
 		patient.getMeta().setVersionId(getVersionId(openmrsPatient));
 		
@@ -240,5 +255,10 @@ public class PatientTranslatorImpl implements PatientTranslator {
 		}
 		
 		return currentPatient;
+	}
+	
+	/** Without a request context, e.g. when built outside Spring, every element is requested. */
+	private boolean isRequested(String elementName) {
+		return fhirRequestContext == null || fhirRequestContext.isElementRequested("Patient", elementName);
 	}
 }

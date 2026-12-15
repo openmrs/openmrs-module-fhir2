@@ -51,7 +51,7 @@ import org.openmrs.module.fhir2.api.handler.DiagnosisBackedConditionHandler;
 import org.openmrs.module.fhir2.api.handler.FhirResourceHandler;
 import org.openmrs.module.fhir2.api.search.param.ConditionSearchParams;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
-import org.openmrs.module.fhir2.api.util.ProfileRoutingContext;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.openmrs.module.fhir2.providers.r4.MockIBundleProvider;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.OrderUtils;
@@ -286,9 +286,9 @@ public class FhirConditionServiceImplTest {
 	
 	@Test
 	public void searchConditions_shouldApplyCategoryWhenRoutedByProfile() {
-		ProfileRoutingContext profileRoutingContext = new ProfileRoutingContext();
-		profileRoutingContext.setRequestedProfiles("Condition", Collections.singletonList(DIAGNOSIS_PROFILE));
-		service.setProfileRoutingContext(profileRoutingContext);
+		FhirRequestContext fhirRequestContext = new FhirRequestContext();
+		fhirRequestContext.setRequestedProfiles("Condition", Collections.singletonList(DIAGNOSIS_PROFILE));
+		service.setFhirRequestContext(fhirRequestContext);
 		
 		ConditionSearchParams params = ConditionSearchParams.builder().category(new TokenAndListParam().addAnd(
 		    new TokenParam(FhirConstants.CONDITION_CATEGORY_SYSTEM_URI, FhirConstants.CONDITION_CATEGORY_CODE_CONDITION)))

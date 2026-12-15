@@ -45,15 +45,15 @@ import org.openmrs.module.fhir2.api.handler.FhirResourceHandler;
 import org.openmrs.module.fhir2.api.impl.FhirEncounterServiceImpl;
 import org.openmrs.module.fhir2.api.search.param.EncounterSearchParams;
 import org.openmrs.module.fhir2.api.search.param.LocationSearchParams;
-import org.openmrs.module.fhir2.api.util.ProfileRoutingContext;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.openmrs.module.fhir2.web.servlet.FhirRestServlet;
-import org.openmrs.module.fhir2.web.util.ProfileRoutingInterceptor;
+import org.openmrs.module.fhir2.web.util.FhirRequestContextInterceptor;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
- * Drives {@code _profile} routing end to end: HTTP request, {@link ProfileRoutingInterceptor}, a
- * real {@link FhirEncounterServiceImpl} composite and two mocked Encounter handlers sharing one
- * {@link ProfileRoutingContext}.
+ * Drives {@code _profile} routing end to end: HTTP request, {@link FhirRequestContextInterceptor},
+ * a real {@link FhirEncounterServiceImpl} composite and two mocked Encounter handlers sharing one
+ * {@link FhirRequestContext}.
  */
 @RunWith(MockitoJUnitRunner.Silent.class)
 public class ProfileRoutingWebTest extends BaseFhirR4ResourceProviderWebTest<EncounterFhirResourceProvider, Encounter> {
@@ -64,7 +64,7 @@ public class ProfileRoutingWebTest extends BaseFhirR4ResourceProviderWebTest<Enc
 	
 	private static final String LOCATION_PROFILE = "http://fhir.openmrs.org/StructureDefinition/openmrs-location";
 	
-	private ProfileRoutingContext routingContext;
+	private FhirRequestContext routingContext;
 	
 	private FhirResourceHandler<Encounter> encounterHandler;
 	
@@ -80,7 +80,7 @@ public class ProfileRoutingWebTest extends BaseFhirR4ResourceProviderWebTest<Enc
 	@Before
 	@SuppressWarnings("unchecked")
 	public void setup() throws javax.servlet.ServletException {
-		routingContext = new ProfileRoutingContext();
+		routingContext = new FhirRequestContext();
 		
 		encounterHandler = mock(FhirResourceHandler.class);
 		visitHandler = mock(FhirResourceHandler.class);
@@ -94,13 +94,13 @@ public class ProfileRoutingWebTest extends BaseFhirR4ResourceProviderWebTest<Enc
 		FhirGlobalPropertyService globalPropertyService = mock(FhirGlobalPropertyService.class);
 		lenient().when(globalPropertyService.getGlobalPropertyAsInteger(any(), any(Integer.class))).thenReturn(10);
 		
-		final ProfileRoutingContext context = routingContext;
+		final FhirRequestContext context = routingContext;
 		final List<FhirResourceHandler<Encounter>> handlers = Arrays.asList(encounterHandler, visitHandler);
 		encounterService = new FhirEncounterServiceImpl() {
 			
 			{
 				setHandlers(handlers);
-				setProfileRoutingContext(context);
+				setFhirRequestContext(context);
 				setGlobalPropertyService(globalPropertyService);
 			}
 		};
@@ -130,15 +130,15 @@ public class ProfileRoutingWebTest extends BaseFhirR4ResourceProviderWebTest<Enc
 	
 	@Override
 	public FhirRestServlet getRestfulServer() {
-		ProfileRoutingInterceptor interceptor = new ProfileRoutingInterceptor();
-		interceptor.setProfileRoutingContext(routingContext);
+		FhirRequestContextInterceptor interceptor = new FhirRequestContextInterceptor();
+		interceptor.setFhirRequestContext(routingContext);
 		
 		return new FhirRestServlet() {
 			
 			@Override
-			public void setProfileRoutingInterceptor(ProfileRoutingInterceptor ignored) {
+			public void setFhirRequestContextInterceptor(FhirRequestContextInterceptor ignored) {
 				// share the context the composite service reads from
-				super.setProfileRoutingInterceptor(interceptor);
+				super.setFhirRequestContextInterceptor(interceptor);
 			}
 			
 			@Override

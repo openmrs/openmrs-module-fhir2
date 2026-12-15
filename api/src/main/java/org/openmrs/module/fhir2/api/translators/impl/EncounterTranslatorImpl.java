@@ -35,6 +35,7 @@ import org.openmrs.module.fhir2.api.translators.EncounterReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.EncounterTranslator;
 import org.openmrs.module.fhir2.api.translators.EncounterTypeTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -65,6 +66,10 @@ public class EncounterTranslatorImpl extends BaseEncounterTranslator implements 
 	@Setter(value = PROTECTED, onMethod_ = @Autowired)
 	private EncounterPeriodTranslator<org.openmrs.Encounter> encounterPeriodTranslator;
 	
+	@Getter(PROTECTED)
+	@Setter(value = PROTECTED, onMethod_ = @Autowired)
+	private FhirRequestContext fhirRequestContext;
+	
 	@Override
 	public Encounter toFhirResource(@Nonnull org.openmrs.Encounter openmrsEncounter) {
 		notNull(openmrsEncounter, "The Openmrs Encounter object should not be null");
@@ -72,26 +77,41 @@ public class EncounterTranslatorImpl extends BaseEncounterTranslator implements 
 		Encounter encounter = new Encounter();
 		encounter.setId(openmrsEncounter.getUuid());
 		encounter.setStatus(Encounter.EncounterStatus.UNKNOWN);
-		encounter.setType(encounterTypeTranslator.toFhirResource(openmrsEncounter.getEncounterType()));
 		
-		encounter.setSubject(patientReferenceTranslator.toFhirResource(openmrsEncounter.getPatient()));
-		encounter.setParticipant(openmrsEncounter.getEncounterProviders().stream().map(participantTranslator::toFhirResource)
-		        .collect(Collectors.toList()));
+		if (isRequested("type")) {
+			encounter.setType(encounterTypeTranslator.toFhirResource(openmrsEncounter.getEncounterType()));
+		}
+		
+		if (isRequested("subject")) {
+			encounter.setSubject(patientReferenceTranslator.toFhirResource(openmrsEncounter.getPatient()));
+		}
+		
+		if (isRequested("participant")) {
+			encounter.setParticipant(openmrsEncounter.getEncounterProviders().stream()
+			        .map(participantTranslator::toFhirResource).collect(Collectors.toList()));
+		}
 		
 		// add visit as part of encounter
-		encounter.setPartOf(visitReferenceTranlator.toFhirResource(openmrsEncounter.getVisit()));
+		if (isRequested("partOf")) {
+			encounter.setPartOf(visitReferenceTranlator.toFhirResource(openmrsEncounter.getVisit()));
+		}
 		
-		if (openmrsEncounter.getLocation() != null) {
+		if (openmrsEncounter.getLocation() != null && isRequested("location")) {
 			encounter.setLocation(
 			    Collections.singletonList(encounterLocationTranslator.toFhirResource(openmrsEncounter.getLocation())));
 		}
 		
-		encounter.setPeriod(encounterPeriodTranslator.toFhirResource(openmrsEncounter));
+		if (isRequested("period")) {
+			encounter.setPeriod(encounterPeriodTranslator.toFhirResource(openmrsEncounter));
+		}
 		
 		encounter.getMeta().addTag(FhirConstants.OPENMRS_FHIR_EXT_ENCOUNTER_TAG, "encounter", "Encounter");
 		encounter.getMeta().setLastUpdated(getLastUpdated(openmrsEncounter));
 		encounter.getMeta().setVersionId(getVersionId(openmrsEncounter));
-		encounter.setClass_(mapLocationToClass(openmrsEncounter.getLocation()));
+		
+		if (isRequested("class")) {
+			encounter.setClass_(mapLocationToClass(openmrsEncounter.getLocation()));
+		}
 		
 		return encounter;
 	}
@@ -142,5 +162,10 @@ public class EncounterTranslatorImpl extends BaseEncounterTranslator implements 
 		encounterPeriodTranslator.toOpenmrsType(existingEncounter, encounter.getPeriod());
 		
 		return existingEncounter;
+	}
+	
+	/** Without a request context, e.g. when built outside Spring, every element is requested. */
+	private boolean isRequested(String elementName) {
+		return fhirRequestContext == null || fhirRequestContext.isElementRequested("Encounter", elementName);
 	}
 }

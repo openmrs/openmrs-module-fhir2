@@ -43,7 +43,7 @@ import org.openmrs.module.fhir2.api.FhirService;
 import org.openmrs.module.fhir2.api.handler.FhirResourceHandler;
 import org.openmrs.module.fhir2.api.search.CompositeBundleProvider;
 import org.openmrs.module.fhir2.api.search.param.SearchParameterMap;
-import org.openmrs.module.fhir2.api.util.ProfileRoutingContext;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.aop.support.AopUtils;
@@ -76,7 +76,7 @@ import org.springframework.core.annotation.OrderUtils;
  * registered handlers is a {@link NotImplementedOperationException}. A handler chosen by profile is
  * used unconditionally and may itself reject a body it cannot store.
  * <li>{@link #doSearch(SearchParameterMap) Searches} go to the handlers named by the request's
- * {@code _profile} (see {@link ProfileRoutingContext}), or otherwise to every handler whose
+ * {@code _profile} (see {@link FhirRequestContext}), or otherwise to every handler whose
  * {@link FhirResourceHandler#acceptsSearch(SearchParameterMap) acceptsSearch} accepts the
  * parameters, and their results are merged by {@link CompositeBundleProvider}.
  * </ul>
@@ -104,7 +104,7 @@ public abstract class BaseCompositeFhirService<R extends IAnyResource> implement
 	private FhirGlobalPropertyService globalPropertyService;
 	
 	@Setter(value = AccessLevel.PROTECTED, onMethod_ = @Autowired)
-	private ProfileRoutingContext profileRoutingContext = new ProfileRoutingContext();
+	private FhirRequestContext fhirRequestContext = new FhirRequestContext();
 	
 	@SuppressWarnings("UnstableApiUsage")
 	protected BaseCompositeFhirService() {
@@ -313,8 +313,8 @@ public abstract class BaseCompositeFhirService<R extends IAnyResource> implement
 	/**
 	 * Searches the selected handlers and merges their results with {@link CompositeBundleProvider}.
 	 * <p>
-	 * If the request's {@code _profile} for this resource type (see {@link ProfileRoutingContext})
-	 * names any handler's {@link FhirResourceHandler#getImplicitProfile() implicit profile}, only those
+	 * If the request's {@code _profile} for this resource type (see {@link FhirRequestContext}) names
+	 * any handler's {@link FhirResourceHandler#getImplicitProfile() implicit profile}, only those
 	 * handlers are searched, filtered by {@code acceptsSearch} only if
 	 * {@link #profileRoutedSearchConsultsAcceptsSearch()} says so. Otherwise, including when
 	 * {@code _profile} names only profiles no handler owns, every handler whose
@@ -385,7 +385,7 @@ public abstract class BaseCompositeFhirService<R extends IAnyResource> implement
 	}
 	
 	private Set<String> requestedProfiles() {
-		return profileRoutingContext.getRequestedProfiles(resourceClass.getSimpleName());
+		return fhirRequestContext.getRequestedProfiles(resourceClass.getSimpleName());
 	}
 	
 	/**

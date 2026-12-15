@@ -71,10 +71,10 @@ import org.openmrs.module.fhir2.api.FhirGlobalPropertyService;
 import org.openmrs.module.fhir2.api.annotations.FhirInterceptor;
 import org.openmrs.module.fhir2.api.annotations.R3Provider;
 import org.openmrs.module.fhir2.api.annotations.R4Provider;
-import org.openmrs.module.fhir2.api.util.ProfileRoutingContext;
+import org.openmrs.module.fhir2.api.util.FhirRequestContext;
 import org.openmrs.module.fhir2.web.authentication.RequireAuthenticationInterceptor;
 import org.openmrs.module.fhir2.web.util.DisableCacheInterceptor;
-import org.openmrs.module.fhir2.web.util.ProfileRoutingInterceptor;
+import org.openmrs.module.fhir2.web.util.FhirRequestContextInterceptor;
 import org.openmrs.module.fhir2.web.util.SummaryInterceptor;
 import org.openmrs.module.fhir2.web.util.SupportMergePatchInterceptor;
 import org.openmrs.util.OpenmrsClassLoader;
@@ -592,15 +592,15 @@ public class FhirRestServletTest {
 	
 	private void withRefreshableSingletons() {
 		context.getBeanFactory().registerSingleton("hapiLoggingInterceptor", new LoggingInterceptor());
-		context.getBeanFactory().registerSingleton("profileRoutingInterceptor", profileRoutingInterceptor());
+		context.getBeanFactory().registerSingleton("fhirRequestContextInterceptor", fhirRequestContextInterceptor());
 		context.getBeanFactory().registerSingleton("adminService", mock(AdministrationService.class));
 		context.getBeanFactory().registerSingleton("fhirGlobalPropertyService", globalPropertyService);
 		context.getBeanFactory().registerSingleton("serverAddressStrategy", mock(IServerAddressStrategy.class));
 	}
 	
-	private static ProfileRoutingInterceptor profileRoutingInterceptor() {
-		ProfileRoutingInterceptor interceptor = new ProfileRoutingInterceptor();
-		interceptor.setProfileRoutingContext(new ProfileRoutingContext());
+	private static FhirRequestContextInterceptor fhirRequestContextInterceptor() {
+		FhirRequestContextInterceptor interceptor = new FhirRequestContextInterceptor();
+		interceptor.setFhirRequestContext(new FhirRequestContext());
 		return interceptor;
 	}
 	
@@ -745,7 +745,7 @@ public class FhirRestServletTest {
 	class R3ServletWithTestContext extends FhirR3RestServlet {
 		
 		R3ServletWithTestContext() {
-			setProfileRoutingInterceptor(profileRoutingInterceptor());
+			setFhirRequestContextInterceptor(fhirRequestContextInterceptor());
 		}
 		
 		@Override
@@ -761,7 +761,7 @@ public class FhirRestServletTest {
 	class R4ServletWithTestContext extends FhirRestServlet {
 		
 		R4ServletWithTestContext() {
-			setProfileRoutingInterceptor(profileRoutingInterceptor());
+			setFhirRequestContextInterceptor(fhirRequestContextInterceptor());
 		}
 		
 		@Override
@@ -773,7 +773,7 @@ public class FhirRestServletTest {
 	class TestableFhirRestServlet extends FhirRestServlet {
 		
 		TestableFhirRestServlet() {
-			setProfileRoutingInterceptor(profileRoutingInterceptor());
+			setFhirRequestContextInterceptor(fhirRequestContextInterceptor());
 		}
 		
 		@Override
