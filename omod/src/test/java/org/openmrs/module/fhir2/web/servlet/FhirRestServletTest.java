@@ -73,6 +73,7 @@ import org.openmrs.module.fhir2.api.annotations.R3Provider;
 import org.openmrs.module.fhir2.api.annotations.R4Provider;
 import org.openmrs.module.fhir2.web.authentication.RequireAuthenticationInterceptor;
 import org.openmrs.module.fhir2.web.util.DisableCacheInterceptor;
+import org.openmrs.module.fhir2.web.util.MaskedTotalInterceptor;
 import org.openmrs.module.fhir2.web.util.SummaryInterceptor;
 import org.openmrs.module.fhir2.web.util.SupportMergePatchInterceptor;
 import org.openmrs.util.OpenmrsClassLoader;
@@ -189,12 +190,13 @@ public class FhirRestServletTest {
 		
 		assertThat(afterRefresh,
 		    hasItems(instanceOf(RequireAuthenticationInterceptor.class), instanceOf(DisableCacheInterceptor.class),
-		        instanceOf(SummaryInterceptor.class), instanceOf(SupportMergePatchInterceptor.class)));
+		        instanceOf(SummaryInterceptor.class), instanceOf(SupportMergePatchInterceptor.class),
+		        instanceOf(MaskedTotalInterceptor.class)));
 		assertThat(afterRefresh, hasItem(contributed));
 		assertThat(afterRefresh, hasItem(sameInstance(context.getBean("hapiLoggingInterceptor", LoggingInterceptor.class))));
 		// this is what shows the teardown ran; asserting the rebuilt interceptor present does not
 		assertThat(afterRefresh, not(hasItem(sameInstance(loggingInterceptorBeforeInit))));
-		assertThat(afterRefresh, hasSize(6));
+		assertThat(afterRefresh, hasSize(7));
 	}
 	
 	@Test
@@ -473,6 +475,7 @@ public class FhirRestServletTest {
 		assertThat(countRegistered(refreshable, DisableCacheInterceptor.class), is(1L));
 		assertThat(countRegistered(refreshable, SummaryInterceptor.class), is(1L));
 		assertThat(countRegistered(refreshable, SupportMergePatchInterceptor.class), is(1L));
+		assertThat(countRegistered(refreshable, MaskedTotalInterceptor.class), is(1L));
 		assertThat(refreshable.getInterceptorService().getAllRegisteredInterceptors(), hasItem(contributed));
 	}
 	

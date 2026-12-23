@@ -30,6 +30,7 @@ import org.openmrs.Obs;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.ObservationValueTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -69,19 +70,28 @@ public class ObservationValueTranslatorImpl implements ObservationValueTranslato
 			Quantity result = new Quantity();
 			if (obs.getConcept() instanceof ConceptNumeric) {
 				ConceptNumeric cn = (ConceptNumeric) obs.getConcept();
-				if (cn.getAllowDecimal()) {
-					result.setValue(value);
-				} else {
-					result.setValue(value.longValue());
-				}
-				
-				result.setUnit(cn.getUnits());
-				
-				// only set the coding system if unit conforms to UCUM standard
 				Coding coding = quantityCodingTranslator.toFhirResource(cn);
-				if (coding != null && coding.hasSystem() && coding.getSystem().equals(UCUM_SYSTEM_URI)) {
-					result.setCode(coding.getCode());
-					result.setSystem(coding.getSystem());
+				
+				if (FhirMaskingUtils.isMasked(coding)) {
+					// the unit, and whether the value may carry decimals, are the concept's own, so neither can
+					// be read from one a rule refuses. The value itself stays: it belongs to the obs, which was
+					// not refused, and the obs's code is already withheld by the concept translator
+					result.setValue(value);
+					FhirMaskingUtils.maskValue(result.getUnitElement());
+				} else {
+					if (cn.getAllowDecimal()) {
+						result.setValue(value);
+					} else {
+						result.setValue(value.longValue());
+					}
+					
+					result.setUnit(cn.getUnits());
+					
+					// only set the coding system if unit conforms to UCUM standard
+					if (coding != null && coding.hasSystem() && coding.getSystem().equals(UCUM_SYSTEM_URI)) {
+						result.setCode(coding.getCode());
+						result.setSystem(coding.getSystem());
+					}
 				}
 			} else {
 				result.setValue(value);

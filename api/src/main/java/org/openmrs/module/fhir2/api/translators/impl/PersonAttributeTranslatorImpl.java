@@ -38,6 +38,7 @@ import org.openmrs.module.fhir2.api.FhirLocationService;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.LocationReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PersonAttributeTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -76,6 +77,13 @@ public class PersonAttributeTranslatorImpl implements PersonAttributeTranslator 
 	@Override
 	public Extension toFhirResource(@Nonnull PersonAttribute personAttribute) {
 		if (personAttribute == null || personAttribute.getVoided() || personAttribute.getAttributeType() == null) {
+			return null;
+		}
+		
+		// the attribute, and the type whose name labels it, are records of their own, which a rule can
+		// refuse while allowing the person they hang off. Left out rather than marked withheld: the
+		// extension is repeating, and one carrying only a reason says nothing about what is missing
+		if (FhirMaskingUtils.isRefused(personAttribute) || FhirMaskingUtils.isRefused(personAttribute.getAttributeType())) {
 			return null;
 		}
 		

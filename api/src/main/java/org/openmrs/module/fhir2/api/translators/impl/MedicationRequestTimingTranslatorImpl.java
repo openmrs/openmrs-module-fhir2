@@ -24,6 +24,7 @@ import org.openmrs.api.OrderService;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.MedicationRequestTimingRepeatComponentTranslator;
 import org.openmrs.module.fhir2.api.translators.MedicationRequestTimingTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -50,7 +51,13 @@ public class MedicationRequestTimingTranslatorImpl implements MedicationRequestT
 		Timing timing = new Timing();
 		timing.addEvent(drugOrder.getScheduledDate());
 		if (drugOrder.getFrequency() != null) {
-			timing.setCode(conceptTranslator.toFhirResource(drugOrder.getFrequency().getConcept()));
+			// the concept is reached through the order frequency, which is a record of its own: a rule refusing
+			// the frequency has to withhold the code even where the concept behind it was allowed
+			if (FhirMaskingUtils.isRefused(drugOrder.getFrequency())) {
+				timing.setCode(FhirMaskingUtils.maskedCodeableConcept());
+			} else {
+				timing.setCode(conceptTranslator.toFhirResource(drugOrder.getFrequency().getConcept()));
+			}
 		}
 		timing.setRepeat(timingRepeatComponentTranslator.toFhirResource(drugOrder));
 		return timing;

@@ -18,6 +18,7 @@ import javax.annotation.Nonnull;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -75,8 +76,9 @@ public class EncounterTranslatorImpl extends BaseEncounterTranslator implements 
 		encounter.setType(encounterTypeTranslator.toFhirResource(openmrsEncounter.getEncounterType()));
 		
 		encounter.setSubject(patientReferenceTranslator.toFhirResource(openmrsEncounter.getPatient()));
+		// null where the participant row is one a rule refuses
 		encounter.setParticipant(openmrsEncounter.getEncounterProviders().stream().map(participantTranslator::toFhirResource)
-		        .collect(Collectors.toList()));
+		        .filter(Objects::nonNull).collect(Collectors.toList()));
 		
 		// add visit as part of encounter
 		encounter.setPartOf(visitReferenceTranlator.toFhirResource(openmrsEncounter.getVisit()));

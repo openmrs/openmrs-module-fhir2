@@ -21,6 +21,7 @@ import org.openmrs.ConceptMap;
 import org.openmrs.ConceptMapType;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirConceptSourceService;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -40,6 +41,12 @@ public class MedicationQuantityCodingTranslatorImpl extends BaseCodingTranslator
 	
 	@Override
 	public Coding toFhirResource(@Nonnull Concept concept) {
+		
+		// this one does not go through ConceptTranslator, so it has to ask for itself: every code below is
+		// read off the concept - its uuid, its mappings, and its name as the display
+		if (FhirMaskingUtils.isRefused(concept)) {
+			return FhirMaskingUtils.maskedCoding();
+		}
 		
 		Coding coding = null;
 		

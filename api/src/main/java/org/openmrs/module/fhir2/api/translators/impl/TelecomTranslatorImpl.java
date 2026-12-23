@@ -30,6 +30,7 @@ import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.FhirContactPointMapService;
 import org.openmrs.module.fhir2.api.FhirGlobalPropertyService;
 import org.openmrs.module.fhir2.api.translators.TelecomTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.module.fhir2.model.FhirContactPointMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -96,6 +97,13 @@ public class TelecomTranslatorImpl implements TelecomTranslator<BaseOpenmrsData>
 	@Override
 	public ContactPoint toFhirResource(@Nonnull BaseOpenmrsData attribute) {
 		if (attribute == null || isVoidedOrRetired(attribute)) {
+			return null;
+		}
+		
+		// a contact point is an attribute of the person, location or provider it belongs to, and a record of
+		// its own that a rule can refuse while allowing that owner. Left out rather than marked withheld,
+		// since telecom repeats
+		if (FhirMaskingUtils.isRefused(attribute)) {
 			return null;
 		}
 		

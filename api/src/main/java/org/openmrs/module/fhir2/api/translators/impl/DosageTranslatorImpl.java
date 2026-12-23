@@ -25,6 +25,7 @@ import org.openmrs.DrugOrder;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.DosageTranslator;
 import org.openmrs.module.fhir2.api.translators.MedicationRequestTimingTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -65,7 +66,11 @@ public class DosageTranslatorImpl implements DosageTranslator {
 			dose.setValue(drugOrder.getDose());
 			if (drugOrder.getDoseUnits() != null) {
 				Coding coding = quantityCodingTranslator.toFhirResource(drugOrder.getDoseUnits());
-				if (coding != null) {
+				if (FhirMaskingUtils.isMasked(coding)) {
+					// the unit is the dose-units concept's own name, read straight off the record the coding
+					// translator was just refused, so it cannot be set beside the code it withheld
+					FhirMaskingUtils.maskValue(dose.getUnitElement());
+				} else if (coding != null) {
 					dose.setSystem(coding.getSystem());
 					dose.setCode(coding.getCode());
 					dose.setUnit(drugOrder.getDoseUnits().getDisplayString());

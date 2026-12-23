@@ -56,6 +56,7 @@ import org.openmrs.module.fhir2.api.spi.ModuleLifecycleListener;
 import org.openmrs.module.fhir2.narrative.OpenmrsThymeleafNarrativeGenerator;
 import org.openmrs.module.fhir2.web.authentication.RequireAuthenticationInterceptor;
 import org.openmrs.module.fhir2.web.util.DisableCacheInterceptor;
+import org.openmrs.module.fhir2.web.util.MaskedTotalInterceptor;
 import org.openmrs.module.fhir2.web.util.NarrativeUtils;
 import org.openmrs.module.fhir2.web.util.SummaryInterceptor;
 import org.openmrs.module.fhir2.web.util.SupportMergePatchInterceptor;
@@ -202,7 +203,8 @@ public class FhirRestServlet extends RestfulServer implements ModuleLifecycleLis
 			// bean whatever order the two happen to be registered in - which is only enforced for beans
 			// this method registers, not for interceptors put on the servlet by other means
 			for (Object interceptor : Arrays.asList(new RequireAuthenticationInterceptor(), loggingInterceptor,
-			    new DisableCacheInterceptor(), new SummaryInterceptor(), new SupportMergePatchInterceptor())) {
+			    new DisableCacheInterceptor(), new SummaryInterceptor(), new SupportMergePatchInterceptor(),
+			    new MaskedTotalInterceptor())) {
 				registerInterceptor(interceptor);
 				current.add(interceptor);
 			}

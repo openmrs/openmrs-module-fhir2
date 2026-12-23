@@ -12,17 +12,23 @@ package org.openmrs.module.fhir2.api.search;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
+import ca.uhn.fhir.rest.server.method.ResponsePage;
 import org.exparity.hamcrest.date.DateMatchers;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
@@ -88,5 +94,73 @@ public class SearchQueryBundleProviderTest {
 		assertThat(searchQueryBundleProvider.getUuid(), notNullValue());
 		assertThat(searchQueryBundleProvider.getUuid(), not(equalTo(new SearchQueryBundleProvider<>(new SearchParameterMap(),
 		        observationDao, translator, globalPropertyService, searchQueryInclude).getUuid())));
+	}
+	
+	/**
+	 * The row past the end of the page, which is what lets HAPI answer whether there is a next page
+	 * from the query rather than from how full this page came back.
+	 */
+	@Test
+	public void getResources_shouldFetchOneRowBeyondThePageAndReportHowManyArrived() {
+		SearchParameterMap theParams = new SearchParameterMap();
+		SearchQueryBundleProvider<Obs, Observation> provider = new SearchQueryBundleProvider<>(theParams, observationDao,
+		        translator, globalPropertyService, searchQueryInclude);
+		
+		when(observationDao.getSearchResults(any())).thenReturn(Arrays.asList(new Obs(), new Obs(), new Obs()));
+		when(translator.toFhirResources(any())).thenReturn(Arrays.asList(new Observation(), new Observation()));
+		
+		ResponsePage.ResponsePageBuilder pageBuilder = mock(ResponsePage.ResponsePageBuilder.class);
+		
+		List<IBaseResource> resources = provider.getResources(0, 2, pageBuilder);
+		
+		// the query was asked for one more than the page
+		assertThat(theParams.getFromIndex(), equalTo(0));
+		assertThat(theParams.getToIndex(), equalTo(3));
+		
+		// which is reported, and does not go out with the page
+		verify(pageBuilder).setTotalRequestedResourcesFetched(3);
+		assertThat(resources, hasSize(2));
+		
+		// the extra row is not counted as omitted either: nothing refused it, it simply is not this page
+		verify(pageBuilder).setOmittedResourceCount(0);
+	}
+	
+	/**
+	 * The unbounded request {@link TwoSearchQueryBundleProvider} makes of a child whose size it does
+	 * not know. One past the end of that is not an index, and there is no page for a row to be past.
+	 */
+	@Test
+	public void getResources_shouldNotAskForARowBeyondAnUnboundedRequest() {
+		SearchParameterMap theParams = new SearchParameterMap();
+		SearchQueryBundleProvider<Obs, Observation> provider = new SearchQueryBundleProvider<>(theParams, observationDao,
+		        translator, globalPropertyService, searchQueryInclude);
+		
+		when(observationDao.getSearchResults(any())).thenReturn(Collections.singletonList(new Obs()));
+		
+		ResponsePage.ResponsePageBuilder pageBuilder = mock(ResponsePage.ResponsePageBuilder.class);
+		
+		provider.getResources(0, Integer.MAX_VALUE, pageBuilder);
+		
+		assertThat(theParams.getToIndex(), equalTo(Integer.MAX_VALUE));
+		verify(pageBuilder, never()).setTotalRequestedResourcesFetched(anyInt());
+	}
+	
+	/**
+	 * The other unbounded request: the include paths ask for everything with a negative toIndex, which
+	 * the dao also reads as no limit. Slicing a page out of that asked for {@code subList(0, -1)}.
+	 */
+	@Test
+	public void getResources_shouldNotSliceAPageOutOfAnEverythingRequest() {
+		SearchParameterMap theParams = new SearchParameterMap();
+		SearchQueryBundleProvider<Obs, Observation> provider = new SearchQueryBundleProvider<>(theParams, observationDao,
+		        translator, globalPropertyService, searchQueryInclude);
+		
+		when(observationDao.getSearchResults(any())).thenReturn(Arrays.asList(new Obs(), new Obs()));
+		when(translator.toFhirResources(any())).thenReturn(Arrays.asList(new Observation(), new Observation()));
+		
+		List<IBaseResource> resources = provider.getResources(0, -1, mock(ResponsePage.ResponsePageBuilder.class));
+		
+		assertThat(theParams.getToIndex(), equalTo(-1));
+		assertThat(resources, hasSize(2));
 	}
 }

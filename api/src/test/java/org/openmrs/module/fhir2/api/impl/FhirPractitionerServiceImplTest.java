@@ -821,7 +821,9 @@ public class FhirPractitionerServiceImplTest {
 		when(userService.searchForUsers(any())).thenReturn(userPractitionerSearchQueryBundleProvider);
 		
 		when(userPractitionerSearchQueryBundleProvider.size()).thenReturn(1);
-		when(userPractitionerSearchQueryBundleProvider.getResources(anyInt(), anyInt()))
+		// the three-argument overload, which is what TwoSearchQueryBundleProvider calls now that it has a
+		// page builder to pass down; a mock does not run the two-argument default in its place
+		when(userPractitionerSearchQueryBundleProvider.getResources(anyInt(), anyInt(), any()))
 		        .thenReturn(Arrays.asList(practitioner2, new Encounter()));
 		
 		IBundleProvider results = practitionerService.searchForPractitioners(

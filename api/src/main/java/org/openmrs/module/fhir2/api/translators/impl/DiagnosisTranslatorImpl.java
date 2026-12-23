@@ -37,6 +37,7 @@ import org.openmrs.module.fhir2.api.translators.DiagnosisTranslator;
 import org.openmrs.module.fhir2.api.translators.EncounterReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PractitionerReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -137,7 +138,11 @@ public class DiagnosisTranslatorImpl implements DiagnosisTranslator {
 		}
 		
 		// Set recorded date from encounter date if available
-		if (diagnosis.getEncounter() != null && diagnosis.getEncounter().getEncounterDatetime() != null) {
+		// the recorded date is the encounter's datetime, read off the encounter rather than the diagnosis, so
+		// a rule refusing that encounter withholds it - the reference beside it is already a mask
+		if (FhirMaskingUtils.isRefused(diagnosis.getEncounter())) {
+			FhirMaskingUtils.maskValue(fhirCondition.getRecordedDateElement());
+		} else if (diagnosis.getEncounter() != null && diagnosis.getEncounter().getEncounterDatetime() != null) {
 			fhirCondition.setRecordedDate(diagnosis.getEncounter().getEncounterDatetime());
 		}
 		

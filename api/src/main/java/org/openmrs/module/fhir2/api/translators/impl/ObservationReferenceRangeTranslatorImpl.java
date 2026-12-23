@@ -23,6 +23,7 @@ import org.openmrs.Obs;
 import org.openmrs.ObsReferenceRange;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.translators.ObservationReferenceRangeTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -37,16 +38,28 @@ public class ObservationReferenceRangeTranslatorImpl implements ObservationRefer
 		}
 		
 		if (conceptNumeric != null) {
-			boolean allowDecimal = conceptNumeric.getAllowDecimal() != null ? conceptNumeric.getAllowDecimal() : true;
+			// the bounds below are the concept's own, so a rule refusing the concept takes them with it - but
+			// not the obs's own reference range, which belongs to the obs and overrides them anyway. Left out
+			// rather than marked withheld: reference ranges repeat, and a component with neither a high nor a
+			// low is not a reference range
+			boolean conceptRefused = FhirMaskingUtils.isRefused(conceptNumeric);
 			
-			Double hiNormal = conceptNumeric.getHiNormal();
-			Double lowNormal = conceptNumeric.getLowNormal();
-			Double hiCritical = conceptNumeric.getHiCritical();
-			Double lowCritical = conceptNumeric.getLowCritical();
-			Double hiAbsolute = conceptNumeric.getHiAbsolute();
-			Double lowAbsolute = conceptNumeric.getLowAbsolute();
+			boolean allowDecimal = !conceptRefused && conceptNumeric.getAllowDecimal() != null
+			        ? conceptNumeric.getAllowDecimal()
+			        : true;
+			
+			Double hiNormal = conceptRefused ? null : conceptNumeric.getHiNormal();
+			Double lowNormal = conceptRefused ? null : conceptNumeric.getLowNormal();
+			Double hiCritical = conceptRefused ? null : conceptNumeric.getHiCritical();
+			Double lowCritical = conceptRefused ? null : conceptNumeric.getLowCritical();
+			Double hiAbsolute = conceptRefused ? null : conceptNumeric.getHiAbsolute();
+			Double lowAbsolute = conceptRefused ? null : conceptNumeric.getLowAbsolute();
 			
 			ObsReferenceRange referenceRange = obs.getReferenceRange();
+			if (FhirMaskingUtils.isRefused(referenceRange)) {
+				referenceRange = null;
+			}
+			
 			if (referenceRange != null) {
 				hiNormal = referenceRange.getHiNormal();
 				lowNormal = referenceRange.getLowNormal();

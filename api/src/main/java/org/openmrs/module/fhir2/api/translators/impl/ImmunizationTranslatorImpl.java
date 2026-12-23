@@ -56,6 +56,7 @@ import org.openmrs.module.fhir2.api.translators.LocationReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.ObservationValueTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PractitionerReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.openmrs.module.fhir2.api.util.ImmunizationObsGroupHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -462,23 +463,36 @@ public class ImmunizationTranslatorImpl implements ImmunizationTranslator {
 		
 		Map<String, Obs> members = helper.getObsMembersMap(openmrsImmunization);
 		
+		// Each field below is read off a member obs, a record of its own that a rule can refuse while
+		// allowing the group. Withheld where there is an element to carry the reason, left out where there
+		// is not - and either way the value itself is never read, which is the point.
 		{
 			Obs obs = members.get(CIEL_984);
-			if (obs != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				immunization.setVaccineCode(FhirMaskingUtils.maskedCodeableConcept());
+			} else if (obs != null) {
 				immunization.setVaccineCode(conceptTranslator.toFhirResource(obs.getValueCoded()));
 			}
 		}
 		
 		{
 			Obs obs = members.get(CIEL_1410);
-			if (obs != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				DateTimeType occurrence = new DateTimeType();
+				FhirMaskingUtils.maskValue(occurrence);
+				immunization.setOccurrence(occurrence);
+			} else if (obs != null) {
 				immunization.setOccurrence(observationValueTranslator.toFhirResource(obs));
 			}
 		}
 		
 		{
 			Obs obs = members.get(CIEL_1418);
-			if (obs != null && obs.getValueNumeric() != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				PositiveIntType doseNumber = new PositiveIntType();
+				FhirMaskingUtils.maskValue(doseNumber);
+				immunization.addProtocolApplied(new ImmunizationProtocolAppliedComponent(doseNumber));
+			} else if (obs != null && obs.getValueNumeric() != null) {
 				immunization.addProtocolApplied(new ImmunizationProtocolAppliedComponent(
 				        new PositiveIntType((long) obs.getValueNumeric().doubleValue())));
 			}
@@ -486,35 +500,48 @@ public class ImmunizationTranslatorImpl implements ImmunizationTranslator {
 		
 		{
 			Obs obs = members.get(CIEL_1419);
-			if (obs != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				immunization.setManufacturer(FhirMaskingUtils.maskedReference());
+			} else if (obs != null) {
 				immunization.setManufacturer(new Reference().setDisplay(obs.getValueText()));
 			}
 		}
 		
 		{
 			Obs obs = members.get(CIEL_1420);
-			if (obs != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				FhirMaskingUtils.maskValue(immunization.getLotNumberElement());
+			} else if (obs != null) {
 				immunization.setLotNumber(members.get(CIEL_1420).getValueText());
 			}
 		}
 		
 		{
 			Obs obs = members.get(CIEL_165907);
-			if (obs != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				FhirMaskingUtils.maskValue(immunization.getExpirationDateElement());
+			} else if (obs != null) {
 				immunization.setExpirationDate(obs.getValueDate());
 			}
 		}
 		
 		{
 			Obs obs = members.get(CIEL_161011);
-			if (obs != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				FhirMaskingUtils.maskValue(immunization.addNote().getTextElement());
+			} else if (obs != null) {
 				immunization.addNote().setText(obs.getValueText());
 			}
 		}
 		
 		{
 			Obs obs = members.get(CIEL_170000);
-			if (obs != null && obs.getValueDatetime() != null) {
+			if (FhirMaskingUtils.isRefused(obs)) {
+				DateTimeType nextDose = new DateTimeType();
+				FhirMaskingUtils.maskValue(nextDose);
+				immunization.addExtension(
+				    new Extension().setUrl(FhirConstants.OPENMRS_FHIR_EXT_IMMUNIZATION_NEXT_DOSE_DATE).setValue(nextDose));
+			} else if (obs != null && obs.getValueDatetime() != null) {
 				immunization.addExtension(new Extension().setUrl(FhirConstants.OPENMRS_FHIR_EXT_IMMUNIZATION_NEXT_DOSE_DATE)
 				        .setValue(new DateTimeType(obs.getValueDatetime())));
 			}

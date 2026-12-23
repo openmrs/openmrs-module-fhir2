@@ -35,6 +35,7 @@ import org.openmrs.module.fhir2.api.translators.AllergyIntoleranceTranslator;
 import org.openmrs.module.fhir2.api.translators.ConceptTranslator;
 import org.openmrs.module.fhir2.api.translators.PatientReferenceTranslator;
 import org.openmrs.module.fhir2.api.translators.PractitionerReferenceTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -101,7 +102,9 @@ public class AllergyIntoleranceTranslatorImpl implements AllergyIntoleranceTrans
 		CodeableConcept code = new CodeableConcept();
 		if (allergen != null) {
 			code = conceptTranslator.toFhirResource(allergen.getCodedAllergen());
-			if (allergen.getNonCodedAllergen() != null) {
+			// nothing is written onto a mask: a withheld concept that then carries a text says the value was
+			// withheld and hands over a name for it in the same element
+			if (allergen.getNonCodedAllergen() != null && !FhirMaskingUtils.isMasked(code)) {
 				code.setText(allergen.getNonCodedAllergen());
 			}
 		}

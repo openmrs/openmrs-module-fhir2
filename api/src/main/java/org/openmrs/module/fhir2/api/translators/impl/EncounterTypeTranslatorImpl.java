@@ -26,6 +26,7 @@ import org.openmrs.EncounterType;
 import org.openmrs.api.EncounterService;
 import org.openmrs.module.fhir2.FhirConstants;
 import org.openmrs.module.fhir2.api.translators.EncounterTypeTranslator;
+import org.openmrs.module.fhir2.api.util.FhirMaskingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -40,6 +41,12 @@ public class EncounterTypeTranslatorImpl implements EncounterTypeTranslator<Enco
 	public List<CodeableConcept> toFhirResource(@Nonnull EncounterType encounterType) {
 		if (encounterType == null) {
 			return null;
+		}
+		
+		// the type is a record of its own, which a rule can refuse while allowing the encounter that points
+		// at it - and the code below is the type's uuid and its name, both read off that record
+		if (FhirMaskingUtils.isRefused(encounterType)) {
+			return Collections.singletonList(FhirMaskingUtils.maskedCodeableConcept());
 		}
 		
 		CodeableConcept code = new CodeableConcept();
