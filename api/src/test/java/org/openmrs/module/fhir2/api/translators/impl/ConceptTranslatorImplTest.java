@@ -11,6 +11,7 @@ package org.openmrs.module.fhir2.api.translators.impl;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
@@ -27,6 +28,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
@@ -559,6 +561,20 @@ public class ConceptTranslatorImplTest {
 		    allOf(hasProperty("system", equalTo(FhirTestConstants.CIEL_SYSTEM_URN)), hasProperty("code", equalTo("1650")))));
 		assertThat(result.getCoding(), hasItem(
 		    allOf(hasProperty("system", equalTo(FhirTestConstants.CIEL_SYSTEM_URN)), hasProperty("code", equalTo("1690")))));
+	}
+	
+	@Test
+	public void shouldAddSAME_ASCodesInSortedOrder() {
+		addMapping(sameAs, ciel, "1690");
+		addMapping(sameAs, ciel, "1650");
+		addMapping(sameAs, ciel, "1700");
+		addMapping(sameAs, ciel, "1660");
+		
+		CodeableConcept result = conceptTranslator.toFhirResource(concept);
+		
+		// skip the first coding, which is the concept UUID
+		assertThat(result.getCoding().stream().skip(1).map(Coding::getCode).collect(Collectors.toList()),
+		    contains("1650", "1660", "1690", "1700"));
 	}
 	
 	@Test

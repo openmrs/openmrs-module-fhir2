@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -116,7 +117,7 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 			// Rule 1: if there are SAME-AS mappings, output all of them (and nothing else) for this source
 			Set<String> sameAsCodes = mapTypeToCodes.get(SAME_AS);
 			if (sameAsCodes != null && !sameAsCodes.isEmpty()) {
-				for (String code : sameAsCodes) {
+				for (String code : new TreeSet<>(sameAsCodes)) {
 					addConceptCoding(codeableConcept.addCoding(), systemUrl, code, concept);
 				}
 				continue;
