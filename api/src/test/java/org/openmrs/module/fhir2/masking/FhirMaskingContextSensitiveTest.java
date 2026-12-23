@@ -427,7 +427,7 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 	}
 	
 	@Test
-	public void search_shouldLeaveOutARefusedRowAndReportNoTotal() {
+	public void search_shouldLeaveOutARefusedRowWhileStillCountingIt() {
 		SearchParameterMap theParams = new SearchParameterMap().addParameter(FhirConstants.COMMON_SEARCH_HANDLER,
 		    FhirConstants.ID_PROPERTY, new TokenAndListParam().addAnd(new TokenParam(PATIENT_UUID)));
 		
@@ -436,15 +436,18 @@ public class FhirMaskingContextSensitiveTest extends BaseFhirContextSensitiveTes
 		IBundleProvider refused = searchQuery.getQueryResults(theParams, patientDao, patientTranslator, searchQueryInclude);
 		
 		assertThat(getResources(refused), is(org.hamcrest.Matchers.empty()));
-		// the count comes from the query, which cannot ask the rules, so it is not reported at all rather
-		// than reported wrong
-		assertThat(refused.size(), is(nullValue()));
+		// the count still comes from the query, because the server pages and splits by it; what a client is
+		// told is decided on the way out by MaskedTotalInterceptor, which removes Bundle.total while any
+		// rule is registered
+		assertThat(refused.size(), is(1));
+		assertThat(FhirMaskingUtils.hasRules(), is(true));
 		
 		patientRule.deniedUuid = null;
 		
 		IBundleProvider allowed = searchQuery.getQueryResults(theParams, patientDao, patientTranslator, searchQueryInclude);
 		
 		assertThat(getResources(allowed).size(), is(1));
+		assertThat(allowed.size(), is(1));
 	}
 	
 	/**

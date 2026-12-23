@@ -222,10 +222,12 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 		}
 		
 		// Read first, only to ask the rules. getDao().delete(uuid) returns what it voided, which is too
-		// late to refuse: by then the record is already gone. The cost is one extra select per delete, and
-		// there is no way to skip it when no rule is registered, because whether a rule exists is not a
-		// question a module can ask - see FhirMaskingUtils.
-		requireNotRefused(getDao().get(uuid), uuid);
+		// late to refuse: by then the record is already gone. The extra select is skipped where no rule is
+		// registered to refuse anything - every installation that has not deployed a module providing them
+		// - which is what Authorize.hasRules() is for (TRUNK-6913).
+		if (FhirMaskingUtils.hasRules()) {
+			requireNotRefused(getDao().get(uuid), uuid);
+		}
 		
 		U openmrsObj = getDao().delete(uuid);
 		
@@ -335,8 +337,7 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	}
 	
 	/**
-	 * Refuses a write to a record this user was shown with something withheld, unless a
-	 * {@link MaskedWriteHandler} claims the type and can keep what was withheld.
+	 * Refuses a write to a record this user was shown with something withheld.
 	 * <p>
 	 * The client is not at fault: it read the resource, changed a field and sent it back, mask and all.
 	 * But a mask holds no uuid, so every inbound reference translator resolves it to null and the write
@@ -358,9 +359,10 @@ public abstract class BaseFhirService<T extends IAnyResource, U extends OpenmrsO
 	 * @param uuid the uuid the caller asked for, for the message
 	 */
 	protected void requireWritableWithMaskedContent(U existingObject, String uuid) {
-		// also what keeps the translation below off the path of a write with nobody to judge by, which is
-		// every write in a unit test of this module or of one depending on it
-		if (existingObject == null || !FhirMaskingUtils.rulesCanApply()) {
+		// The translation below is the whole cost of this check, so it is skipped wherever nothing could
+		// have been withheld: no rule registered to withhold anything, or nobody to judge by at all, which
+		// is every write in a unit test of this module or of one depending on it
+		if (existingObject == null || !FhirMaskingUtils.hasRules()) {
 			return;
 		}
 		

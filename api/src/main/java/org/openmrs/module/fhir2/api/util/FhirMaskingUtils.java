@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
+import lombok.extern.slf4j.Slf4j;
 import org.hl7.fhir.r4.model.Base;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
@@ -54,6 +55,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * encounter type. Only a value read inline, with no translator of its own to put it in, is checked
  * at the join itself.
  */
+@Slf4j
 public final class FhirMaskingUtils {
 	
 	private FhirMaskingUtils() {
@@ -99,6 +101,39 @@ public final class FhirMaskingUtils {
 	 */
 	public static boolean rulesCanApply() {
 		return Context.isSessionOpen() || SecurityContextHolder.getContext().getAuthentication() != null;
+	}
+	
+	/**
+	 * Whether anything could refuse a record here: someone to judge by, and at least one rule
+	 * registered to judge with.
+	 * <p>
+	 * For the work a caller does <em>around</em> a masking call rather than in it - translating a
+	 * record a second time to find out whether any of it came back withheld, or reading one before
+	 * deleting it so that there is still something to refuse. On an installation with no rules, which
+	 * is every installation that has not deployed a module providing them, that work buys nothing.
+	 * <p>
+	 * Deliberately not asked before {@link #isRefused(Object)}: {@link Authorize#maskIfDenied} already
+	 * returns early when nothing is registered, off the same evaluator lookup this would make, so
+	 * asking first would add a lookup rather than save one.
+	 *
+	 * @return true if a {@link org.openmrs.security.DomainObjectAuthorizationRule} could refuse
+	 *         something to the current user
+	 */
+	public static boolean hasRules() {
+		if (!rulesCanApply()) {
+			return false;
+		}
+		
+		try {
+			return Authorize.hasRules();
+		} catch (RuntimeException e) {
+			// A context that has an identity but no OpenmrsPermissionEvaluator registered, which is what a web
+			// test of this module or of one depending on it has: Authorize reaches for the evaluator and finds
+			// nothing. No rule can refuse anything there either - every masking call goes through the same
+			// lookup - so the answer is that there are none, rather than a failed response.
+			log.debug("Could not determine whether any authorization rule is registered; assuming none", e);
+			return false;
+		}
 	}
 	
 	/**
