@@ -519,8 +519,14 @@ public class ConceptTranslatorImplTest {
 	
 	@Test
 	public void shouldTryNextCodingWhenCodeIsOnlyMappedThroughRetiredTerm() {
-		addRetiredMapping(sameAs, "1111");
-		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1111")).thenReturn(Collections.singletonList(concept));
+		Concept other = new Concept();
+		ConceptMap retiredMapping = new ConceptMap();
+		retiredMapping.setConceptMapType(sameAs);
+		ConceptReferenceTerm retiredTerm = new ConceptReferenceTerm(ciel, "1111", "1111");
+		retiredTerm.setRetired(true);
+		retiredMapping.setConceptReferenceTerm(retiredTerm);
+		other.addConceptMapping(retiredMapping);
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1111")).thenReturn(Collections.singletonList(other));
 		CodeableConcept codeableConcept = new CodeableConcept();
 		codeableConcept.addCoding().setSystem(FhirTestConstants.CIEL_SYSTEM_URN).setCode("1111");
 		codeableConcept.addCoding().setCode(CONCEPT_UUID);
