@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -452,6 +453,95 @@ public class ConceptTranslatorImplTest {
 		// then - the second result should have the original text, not the modified text
 		assertThat(result2.getText(), equalTo(CONCEPT_NAME));
 		assertThat(result2.getText(), not(equalTo("modified text")));
+	}
+	
+	@Test
+	public void shouldNotOutputCodesOfRetiredTerms() {
+		addMapping(sameAs, loinc, "1000-1");
+		concept.getConceptMappings().iterator().next().getConceptReferenceTerm().setRetired(true);
+		
+		CodeableConcept result = conceptTranslator.toFhirResource(concept);
+		
+		assertThat(result.getCoding(), hasSize(1));
+		assertThat(result.getCoding(), not(hasItem(hasProperty("code", equalTo("1000-1")))));
+	}
+	
+	@Test
+	public void shouldNotResolveConceptThroughRetiredTerm() {
+		addMapping(sameAs, loinc, "1000-1");
+		concept.getConceptMappings().iterator().next().getConceptReferenceTerm().setRetired(true);
+		when(conceptService.getConceptsWithAnyMappingInSource(loinc, "1000-1"))
+		        .thenReturn(Collections.singletonList(concept));
+		CodeableConcept codeableConcept = new CodeableConcept();
+		codeableConcept.addCoding().setSystem(FhirTestConstants.LOINC_SYSTEM_URL).setCode("1000-1");
+		
+		assertThat(conceptTranslator.toOpenmrsType(codeableConcept), nullValue());
+	}
+	
+	@Test
+	public void shouldOutputOnlyActiveCodeWhenSameAsTermsIncludeRetiredOne() {
+		addRetiredMapping(sameAs, "1111");
+		addMapping(sameAs, ciel, "2222");
+		
+		CodeableConcept result = conceptTranslator.toFhirResource(concept);
+		
+		assertThat(result.getCoding(), hasSize(2));
+		assertThat(result.getCoding(), hasItem(hasProperty("code", equalTo("2222"))));
+	}
+	
+	@Test
+	public void shouldOutputActiveCodeWhenOtherNonSameAsTermIsRetired() {
+		addRetiredMapping(broaderThan, "1111");
+		addMapping(narrowerThan, ciel, "2222");
+		
+		CodeableConcept result = conceptTranslator.toFhirResource(concept);
+		
+		assertThat(result.getCoding(), hasSize(2));
+		assertThat(result.getCoding(), hasItem(hasProperty("code", equalTo("2222"))));
+	}
+	
+	@Test
+	public void shouldResolveToConceptMappedThroughActiveTerm() {
+		addMapping(sameAs, ciel, "1650");
+		Concept other = new Concept();
+		ConceptMap retiredMapping = new ConceptMap();
+		retiredMapping.setConceptMapType(sameAs);
+		ConceptReferenceTerm retiredTerm = new ConceptReferenceTerm(ciel, "1650", "1650");
+		retiredTerm.setRetired(true);
+		retiredMapping.setConceptReferenceTerm(retiredTerm);
+		other.addConceptMapping(retiredMapping);
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1650")).thenReturn(Arrays.asList(concept, other));
+		CodeableConcept codeableConcept = new CodeableConcept();
+		codeableConcept.addCoding().setSystem(FhirTestConstants.CIEL_SYSTEM_URN).setCode("1650");
+		
+		assertThat(conceptTranslator.toOpenmrsType(codeableConcept), equalTo(concept));
+	}
+	
+	@Test
+	public void shouldTryNextCodingWhenCodeIsOnlyMappedThroughRetiredTerm() {
+		Concept other = new Concept();
+		ConceptMap retiredMapping = new ConceptMap();
+		retiredMapping.setConceptMapType(sameAs);
+		ConceptReferenceTerm retiredTerm = new ConceptReferenceTerm(ciel, "1111", "1111");
+		retiredTerm.setRetired(true);
+		retiredMapping.setConceptReferenceTerm(retiredTerm);
+		other.addConceptMapping(retiredMapping);
+		when(conceptService.getConceptsWithAnyMappingInSource(ciel, "1111")).thenReturn(Collections.singletonList(other));
+		CodeableConcept codeableConcept = new CodeableConcept();
+		codeableConcept.addCoding().setSystem(FhirTestConstants.CIEL_SYSTEM_URN).setCode("1111");
+		codeableConcept.addCoding().setCode(CONCEPT_UUID);
+		
+		assertThat(conceptTranslator.toOpenmrsType(codeableConcept), equalTo(concept));
+	}
+	
+	private void addRetiredMapping(ConceptMapType mapType, String code) {
+		ConceptMap m = new ConceptMap();
+		m.setConceptMapType(mapType);
+		m.setConcept(concept);
+		ConceptReferenceTerm term = new ConceptReferenceTerm(ciel, code, code);
+		term.setRetired(true);
+		m.setConceptReferenceTerm(term);
+		concept.addConceptMapping(m);
 	}
 	
 	private void addMapping(ConceptMapType mapType, ConceptSource conceptSource, String code) {

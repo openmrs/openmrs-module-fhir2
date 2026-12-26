@@ -88,7 +88,7 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 		//map of <systemUrl ,<mapType , code>> ie { "http://loinc.org” : { "SAME-AS" : "108-5", "NARROWER-THAN": "108-8" }}
 		Map<String, Map<String, String>> systemUrlToCodeMap = new HashMap<>();
 		for (ConceptMap mapping : concept.getConceptMappings()) {
-			if (mapping.getConceptMapType() != null) {
+			if (mapping.getConceptMapType() != null && !isRetiredTerm(mapping.getConceptReferenceTerm())) {
 				ConceptMapType mapType = mapping.getConceptMapType();
 				boolean sameAs = mapType.getUuid() != null && mapType.getUuid().equals(ConceptMapType.SAME_AS_MAP_TYPE_UUID);
 				sameAs = sameAs || (mapType.getName() != null && mapType.getName().equalsIgnoreCase("SAME-AS"));
@@ -181,7 +181,7 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 			for (ConceptMap mapping : concept.getConceptMappings()) {
 				ConceptMapType mapType = mapping.getConceptMapType();
 				ConceptReferenceTerm crt = mapping.getConceptReferenceTerm();
-				if (crt.getCode().equals(code) && crt.getConceptSource().equals(conceptSource)) {
+				if (!isRetiredTerm(crt) && crt.getCode().equals(code) && crt.getConceptSource().equals(conceptSource)) {
 					boolean sameAs = mapType.getUuid() != null
 					        && mapType.getUuid().equals(ConceptMapType.SAME_AS_MAP_TYPE_UUID);
 					sameAs = sameAs || (mapType.getName() != null && mapType.getName().equalsIgnoreCase("SAME-AS"));
@@ -193,6 +193,10 @@ public class ConceptTranslatorImpl implements ConceptTranslator {
 				}
 			}
 		});
+	}
+	
+	private boolean isRetiredTerm(ConceptReferenceTerm term) {
+		return Boolean.TRUE.equals(term.getRetired());
 	}
 	
 	private String getSourceUrl(ConceptSource conceptSource, Collection<FhirConceptSource> fhirConceptSources) {
