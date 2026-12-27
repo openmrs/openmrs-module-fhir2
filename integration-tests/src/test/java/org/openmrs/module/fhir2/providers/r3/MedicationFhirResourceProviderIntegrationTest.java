@@ -43,7 +43,9 @@ public class MedicationFhirResourceProviderIntegrationTest extends BaseFhirR3Int
 	
 	private static final String WRONG_MEDICATION_UUID = "5c9d032b-6092-4052-93d2-a04202b98462";
 	
-	private static final String MEDICATION_CODE_UUID = "5086AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+	private static final String MEDICATION_CODE_UUID = "5085AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+	
+	private static final String MEDICATION_FORM_UUID = "5086AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 	
 	private static final String MEDICATION_DATA_XML = "org/openmrs/module/fhir2/api/dao/impl/FhirMedicationDaoImplTest_initial_data.xml";
 	
@@ -139,6 +141,7 @@ public class MedicationFhirResourceProviderIntegrationTest extends BaseFhirR3Int
 		assertThat(medication, notNullValue());
 		assertThat(medication.getStatus(), is(Medication.MedicationStatus.ACTIVE));
 		assertThat(medication.getCode().getCodingFirstRep().getCode(), equalTo(MEDICATION_CODE_UUID));
+		assertThat(medication.getForm().getCodingFirstRep().getCode(), equalTo(MEDICATION_FORM_UUID));
 	}
 	
 	@Test
@@ -161,6 +164,7 @@ public class MedicationFhirResourceProviderIntegrationTest extends BaseFhirR3Int
 		assertThat(medication, notNullValue());
 		assertThat(medication.getStatus(), is(Medication.MedicationStatus.ACTIVE));
 		assertThat(medication.getCode().getCodingFirstRep().getCode(), equalTo(MEDICATION_CODE_UUID));
+		assertThat(medication.getForm().getCodingFirstRep().getCode(), equalTo(MEDICATION_FORM_UUID));
 	}
 	
 	@Test

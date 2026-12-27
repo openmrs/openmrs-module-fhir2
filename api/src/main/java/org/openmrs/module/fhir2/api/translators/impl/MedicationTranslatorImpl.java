@@ -106,7 +106,7 @@ public class MedicationTranslatorImpl implements MedicationTranslator {
 		}
 		
 		if (medication.hasForm()) {
-			existingDrug.setConcept(conceptTranslator.toOpenmrsType(medication.getForm()));
+			existingDrug.setDosageForm(conceptTranslator.toOpenmrsType(medication.getForm()));
 		}
 		
 		Collection<DrugIngredient> ingredients = new LinkedHashSet<>();

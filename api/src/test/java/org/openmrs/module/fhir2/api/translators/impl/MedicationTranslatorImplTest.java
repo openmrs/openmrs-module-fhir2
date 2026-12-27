@@ -196,6 +196,8 @@ public class MedicationTranslatorImplTest {
 	
 	@Test
 	public void toOpenmrsType_shouldTranslateFormToDrugDosageForm() {
+		drug.setDosageForm(null);
+		
 		Medication medication = new Medication();
 		medication.setForm(new CodeableConcept().addCoding(new Coding(null, DOSAGE_FORM_CONCEPT_UUID, "")));
 		
@@ -208,6 +210,7 @@ public class MedicationTranslatorImplTest {
 		assertThat(drug, notNullValue());
 		assertThat(drug.getDosageForm(), notNullValue());
 		assertThat(drug.getDosageForm().getUuid(), equalTo(DOSAGE_FORM_CONCEPT_UUID));
+		assertThat(drug.getConcept().getUuid(), equalTo(DRUG_CONCEPT_UUID));
 	}
 	
 	@Test
