@@ -13,6 +13,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
@@ -79,6 +80,12 @@ public class ConditionClinicalStatusTranslatorImplTest {
 		coding.setSystem(FhirConstants.CONDITION_CLINICAL_STATUS_SYSTEM_URI);
 		codeableConcept.addCoding(coding);
 		assertThat(clinicalStatusTranslator.toOpenmrsType(codeableConcept), is(ConditionClinicalStatus.INACTIVE));
+	}
+	
+	@Test
+	public void shouldIgnoreFHIRClinicalStatusCodingWithoutSystem() {
+		assertThat(clinicalStatusTranslator.toOpenmrsType(new CodeableConcept().addCoding(new Coding().setCode(ACTIVE))),
+		    is(nullValue()));
 	}
 	
 }

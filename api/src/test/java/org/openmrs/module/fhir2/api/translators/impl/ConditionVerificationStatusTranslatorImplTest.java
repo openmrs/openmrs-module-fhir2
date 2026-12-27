@@ -98,4 +98,12 @@ public class ConditionVerificationStatusTranslatorImplTest {
 	public void shouldReturnNullIfCodingIsEmpty() {
 		assertThat(verificationStatusTranslator.toOpenmrsType(new CodeableConcept()), nullValue());
 	}
+
+	@Test
+	public void shouldReturnNullIfCodingSystemIsMissing() {
+		CodeableConcept codeableConcept = new CodeableConcept();
+		codeableConcept.addCoding(new Coding().setCode(FHIR_CONFIRMED));
+
+		assertThat(verificationStatusTranslator.toOpenmrsType(codeableConcept), nullValue());
+	}
 }
