@@ -242,6 +242,18 @@ public class DiagnosisTranslatorImplTest {
 	}
 	
 	@Test
+	public void toOpenmrsType_shouldSetCertaintyToProvisionalWhenStatusHasNoCode() {
+		Condition condition = new Condition();
+		CodeableConcept verificationStatus = new CodeableConcept();
+		verificationStatus.setText("Confirmed");
+		condition.setVerificationStatus(verificationStatus);
+		
+		Diagnosis result = translator.toOpenmrsType(condition);
+		
+		assertThat(result.getCertainty(), equalTo(ConditionVerificationStatus.PROVISIONAL));
+	}
+	
+	@Test
 	public void toOpenmrsType_shouldDefaultCertaintyWhenVerificationStatusUnknown() {
 		Condition condition = new Condition();
 		condition.setVerificationStatus(new CodeableConcept().addCoding(
