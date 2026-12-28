@@ -197,7 +197,7 @@ public class DiagnosisTranslatorImpl implements DiagnosisTranslator {
 		
 		// Set certainty from verification status
 		if (condition.hasVerificationStatus()
-		        && condition.getVerificationStatus().getCodingFirstRep().getCode().equals("confirmed")) {
+		        && "confirmed".equals(condition.getVerificationStatus().getCodingFirstRep().getCode())) {
 			// Map from FHIR verification status to OpenMRS certainty
 			existingDiagnosis.setCertainty(ConditionVerificationStatus.CONFIRMED);
 		} else {
