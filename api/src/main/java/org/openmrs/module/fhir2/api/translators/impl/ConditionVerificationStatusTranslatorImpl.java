@@ -39,7 +39,8 @@ public class ConditionVerificationStatusTranslatorImpl implements ConditionVerif
 		}
 		
 		Optional<Coding> verificationStatus = codeableConcept.getCoding().stream()
-		        .filter(c -> FhirConstants.CONDITION_VERIFICATION_STATUS_SYSTEM_URI.equals(c.getSystem())).findFirst();
+		        .filter(c -> FhirConstants.CONDITION_VERIFICATION_STATUS_SYSTEM_URI.equals(c.getSystem()) && c.hasCode())
+		        .findFirst();
 		
 		Coding verificationStatusCode = verificationStatus.orElse(null);
 		
