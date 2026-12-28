@@ -50,7 +50,7 @@ public class ConditionClinicalStatusTranslatorImpl implements ConditionClinicalS
 		}
 		
 		return codeableConcept.getCoding().stream()
-		        .filter(coding -> coding.getSystem().equals(FhirConstants.CONDITION_CLINICAL_STATUS_SYSTEM_URI))
+		        .filter(coding -> FhirConstants.CONDITION_CLINICAL_STATUS_SYSTEM_URI.equals(coding.getSystem()))
 		        .map(this::getClinicalStatus).findFirst().orElse(null);
 	}
 	
