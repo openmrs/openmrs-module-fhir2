@@ -24,6 +24,7 @@ import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
@@ -37,6 +38,7 @@ import ca.uhn.fhir.model.api.Include;
 import ca.uhn.fhir.rest.api.SortOrderEnum;
 import ca.uhn.fhir.rest.api.SortSpec;
 import ca.uhn.fhir.rest.api.server.IBundleProvider;
+import ca.uhn.fhir.rest.param.DateParam;
 import ca.uhn.fhir.rest.param.DateRangeParam;
 import ca.uhn.fhir.rest.param.StringAndListParam;
 import ca.uhn.fhir.rest.param.StringOrListParam;
@@ -314,6 +316,19 @@ public class RelatedPersonSearchQueryTest extends BaseFhirContextSensitiveTest {
 		List<RelatedPerson> relationList = get(relationships);
 		
 		assertThat(relationList, empty());
+	}
+	
+	@Test
+	public void shouldNotMatchTheSearchedDayForLessThanBirthDate() {
+		DateRangeParam dateRangeParam = new DateRangeParam(new DateParam("lt" + BIRTH_DATE));
+		
+		SearchParameterMap theParams = new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER,
+		    dateRangeParam);
+		
+		List<RelatedPerson> relationList = get(search(theParams));
+		
+		assertThat(relationList, not(empty()));
+		assertThat(relationList, everyItem(hasProperty("birthDate", lessThan(new DateParam(BIRTH_DATE).getValue()))));
 	}
 	
 	@Test

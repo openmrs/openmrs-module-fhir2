@@ -511,6 +511,49 @@ public class PatientSearchQueryTest extends BaseFhirContextSensitiveTest {
 	}
 	
 	@Test
+	public void searchForPatients_shouldNotMatchTheSearchedDayForLessThanBirthDate() {
+		List<Patient> resultList = searchByBirthDate("lt" + PATIENT_BIRTHDATE);
+		
+		assertThat(resultList, not(empty()));
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldNotMatchTheNextDayForLessThanOrEqualBirthDate() {
+		List<Patient> resultList = searchByBirthDate("le1976-08-24");
+		
+		assertThat(resultList, not(empty()));
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldNotMatchTheSearchedDayForGreaterThanBirthDate() {
+		List<Patient> resultList = searchByBirthDate("gt" + PATIENT_BIRTHDATE);
+		
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldMatchTheNextDayForStartsAfterBirthDate() {
+		List<Patient> resultList = searchByBirthDate("sa1976-08-24");
+		
+		assertThat(resultList, hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID))));
+	}
+	
+	@Test
+	public void searchForPatients_shouldNotMatchTheSearchedDayForEndsBeforeBirthDate() {
+		List<Patient> resultList = searchByBirthDate("eb" + PATIENT_BIRTHDATE);
+		
+		assertThat(resultList, not(empty()));
+		assertThat(resultList, not(hasItem(hasProperty("id", equalTo(PATIENT_BIRTHDATE_PATIENT_UUID)))));
+	}
+	
+	private List<Patient> searchByBirthDate(String birthDate) {
+		return get(search(new SearchParameterMap().addParameter(FhirConstants.DATE_RANGE_SEARCH_HANDLER, "birthdate",
+		    new DateRangeParam(new DateParam(birthDate)))));
+	}
+	
+	@Test
 	public void searchForPatients_shouldSearchForPatientsByCity() {
 		SearchParameterMap theParams = new SearchParameterMap().addParameter(FhirConstants.ADDRESS_SEARCH_HANDLER,
 		    FhirConstants.CITY_PROPERTY, new StringAndListParam().addAnd(new StringParam(PATIENT_ADDRESS_CITY)));
@@ -692,6 +735,21 @@ public class PatientSearchQueryTest extends BaseFhirContextSensitiveTest {
 		
 		assertThat(resultList, not(empty()));
 		assertThat(resultList.size(), equalTo(5));
+	}
+	
+	@Test
+	public void searchForPatients_shouldKeepFractionalSecondsForLessThanAndEndsBeforeLastUpdated() {
+		// five patients were last updated at exactly midnight, i.e. before midnight plus half a second
+		for (String prefix : new String[] { "lt", "eb" }) {
+			assertThat(countByLastUpdated(prefix + DATE_CREATED + "T00:00:00.500")
+			        - countByLastUpdated(prefix + DATE_CREATED + "T00:00:00"),
+			    equalTo(5));
+		}
+	}
+	
+	private int countByLastUpdated(String lastUpdated) {
+		return search(new SearchParameterMap().addParameter(FhirConstants.COMMON_SEARCH_HANDLER,
+		    FhirConstants.LAST_UPDATED_PROPERTY, new DateRangeParam(new DateParam(lastUpdated)))).size();
 	}
 	
 	@Test

@@ -119,17 +119,17 @@ public class FhirRelatedPersonDaoImpl extends BaseFhirDao<Relationship> implemen
 				                dateStart),
 				            criteriaContext.getCriteriaBuilder().lessThan(personJoin.get("birthdate"), dateEnd))));
 			case LESSTHAN_OR_EQUALS:
+				return Optional.of(criteriaContext.getCriteriaBuilder().lessThan(personJoin.get("birthdate"), dateEnd));
 			case LESSTHAN:
-				return Optional
-				        .of(criteriaContext.getCriteriaBuilder().lessThanOrEqualTo(personJoin.get("birthdate"), dateEnd));
+			case ENDS_BEFORE:
+				return Optional.of(criteriaContext.getCriteriaBuilder().lessThan(personJoin.get("birthdate"), dateStart));
 			case GREATERTHAN_OR_EQUALS:
-			case GREATERTHAN:
 				return Optional.of(
 				    criteriaContext.getCriteriaBuilder().greaterThanOrEqualTo(personJoin.get("birthdate"), dateStart));
+			case GREATERTHAN:
 			case STARTS_AFTER:
-				return Optional.of(criteriaContext.getCriteriaBuilder().greaterThan(personJoin.get("birthdate"), dateEnd));
-			case ENDS_BEFORE:
-				return Optional.of(criteriaContext.getCriteriaBuilder().lessThan(personJoin.get("birthdate"), dateEnd));
+				return Optional
+				        .of(criteriaContext.getCriteriaBuilder().greaterThanOrEqualTo(personJoin.get("birthdate"), dateEnd));
 		}
 		
 		return Optional.empty();

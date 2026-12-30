@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import ca.uhn.fhir.model.api.TemporalPrecisionEnum;
 import ca.uhn.fhir.rest.param.DateParam;
 import ca.uhn.fhir.rest.param.DateRangeParam;
 import ca.uhn.fhir.rest.param.ParamPrefixEnum;
@@ -360,6 +361,8 @@ public class FhirSearchQueryHelper extends BaseDao {
 		// TODO We may want to not use the default Calendar
 		Date dateStart = DateUtils.truncate(dateParam.getValue(), calendarPrecision);
 		Date dateEnd = DateUtils.ceiling(dateParam.getValue(), calendarPrecision);
+		// a fractional second must not be rounded down here, or lt and eb would miss matches within that second
+		Date dateBefore = dateParam.getPrecision() == TemporalPrecisionEnum.MILLI ? dateParam.getValue() : dateStart;
 		
 		// TODO This does not properly handle FHIR Periods and Timings, though its unclear if we are using those
 		// see https://www.hl7.org/fhir/search.html#date
@@ -375,19 +378,19 @@ public class FhirSearchQueryHelper extends BaseDao {
 				        dateStart),
 				    criteriaContext.getCriteriaBuilder().lessThan(criteriaContext.getRoot().get(propertyName), dateEnd))));
 			case LESSTHAN_OR_EQUALS:
-			case LESSTHAN:
-				return Optional.of(criteriaContext.getCriteriaBuilder()
-				        .lessThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateEnd));
-			case GREATERTHAN_OR_EQUALS:
-			case GREATERTHAN:
-				return Optional.of(criteriaContext.getCriteriaBuilder()
-				        .greaterThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateStart));
-			case STARTS_AFTER:
-				return Optional.of(
-				    criteriaContext.getCriteriaBuilder().greaterThan(criteriaContext.getRoot().get(propertyName), dateEnd));
-			case ENDS_BEFORE:
 				return Optional.of(
 				    criteriaContext.getCriteriaBuilder().lessThan(criteriaContext.getRoot().get(propertyName), dateEnd));
+			case LESSTHAN:
+			case ENDS_BEFORE:
+				return Optional.of(
+				    criteriaContext.getCriteriaBuilder().lessThan(criteriaContext.getRoot().get(propertyName), dateBefore));
+			case GREATERTHAN_OR_EQUALS:
+				return Optional.of(criteriaContext.getCriteriaBuilder()
+				        .greaterThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateStart));
+			case GREATERTHAN:
+			case STARTS_AFTER:
+				return Optional.of(criteriaContext.getCriteriaBuilder()
+				        .greaterThanOrEqualTo(criteriaContext.getRoot().get(propertyName), dateEnd));
 		}
 		
 		return Optional.empty();
