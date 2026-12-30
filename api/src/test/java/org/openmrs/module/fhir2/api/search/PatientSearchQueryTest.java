@@ -738,6 +738,21 @@ public class PatientSearchQueryTest extends BaseFhirContextSensitiveTest {
 	}
 	
 	@Test
+	public void searchForPatients_shouldKeepFractionalSecondsForLessThanAndEndsBeforeLastUpdated() {
+		// five patients were last updated at exactly midnight, i.e. before midnight plus half a second
+		for (String prefix : new String[] { "lt", "eb" }) {
+			assertThat(countByLastUpdated(prefix + DATE_CREATED + "T00:00:00.500")
+			        - countByLastUpdated(prefix + DATE_CREATED + "T00:00:00"),
+			    equalTo(5));
+		}
+	}
+	
+	private int countByLastUpdated(String lastUpdated) {
+		return search(new SearchParameterMap().addParameter(FhirConstants.COMMON_SEARCH_HANDLER,
+		    FhirConstants.LAST_UPDATED_PROPERTY, new DateRangeParam(new DateParam(lastUpdated)))).size();
+	}
+	
+	@Test
 	public void searchForPatients_shouldSearchForPatientsByLastUpdatedDateChanged() {
 		DateRangeParam lastUpdated = new DateRangeParam().setUpperBound(DATE_CHANGED).setLowerBound(DATE_CHANGED);
 		
