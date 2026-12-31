@@ -9,7 +9,7 @@
     graphic logo is a trademark of OpenMRS Inc.
 -->
 <dataset>
-    <concept concept_id="1" retired="false" class_id="1" is_set="false" creator="1" date_created="2005-01-01 00:00:00.0" version="" uuid="790e6c1e-1e89-43a7-92d7-4aa22b1f961a"/>
+    <concept concept_id="1" retired="false" class_id="1" datatype_id="4" is_set="false" creator="1" date_created="2005-01-01 00:00:00.0" version="" uuid="790e6c1e-1e89-43a7-92d7-4aa22b1f961a"/>
     <concept_name concept_id="1" name="Test Concept" locale="en_GB" creator="1" date_created="2005-01-01 00:00:00.0" concept_name_id="1" concept_name_type="FULLY_SPECIFIED" locale_preferred="1" voided="false" uuid="80dc810e-68fe-4bef-80d3-786722c53766"/>
     <person person_id="2" gender="M" birthdate="1999-12-20" dead="false" creator="1" date_created="2005-01-01 00:00:00.0" voided="false"  uuid="61b38324-e2fd-4feb-95b7-9e9a2a4400df"/>
     <person person_id="3" gender="M" birthdate="2000-11-18" dead="false" creator="1" date_created="2005-01-01 00:00:00.0" voided="false" void_reason="there is no reason" uuid="5c521595-4e12-46b0-8248-b8f2d3697766"/>
